@@ -1,4 +1,4 @@
--- Huongcuo (Delta Mobile Safe + Quick Key + Đi thẳng + Auto Steal + Chỉ chạy sau Loading + Line cầu vồng về điểm + Menu ngang + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + Chuyển tab animation + Loading thu về island + Nền động living green + Fix line ESP + Fix thông báo trùng + Không nhảy khi đi quặng + Tự nhặt lại trứng rơi (theo tên, chịu ragdoll))
+-- Huongcuto (Delta Mobile Safe + Quick Key + Đi thẳng + Auto Steal + Chỉ chạy sau Loading + Line cầu vồng về điểm + Menu ngang + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + Chuyển tab animation + Loading thu về island + Nền động living green + Fix line ESP + Fix thông báo trùng + Không nhảy khi đi quặng + Tự nhặt lại trứng rơi + FPS Booster)
 local S = {
 	Players = game:GetService("Players"),
 	RunService = game:GetService("RunService"),
@@ -10,15 +10,17 @@ local S = {
 	TeleportService = game:GetService("TeleportService"),
 	ProximityPromptService = game:GetService("ProximityPromptService"),
 	VirtualUser = game:GetService("VirtualUser"),
+	Lighting = game:GetService("Lighting"),
 }
 
 local LocalPlayer = S.Players.LocalPlayer
-local SCRIPT_NAME = "Huongcuo"
+local SCRIPT_NAME = "Huongcuto"
 
 local CFG = {
 	MAX_TRACKED = 300,
 	MAX_PER_KEY = 60,
 	QUEUE_BUDGET = 400,
+	QUEUE_BUDGET_BOOST = 150,
 	RESCAN_INTERVAL = 3,
 	UI_INTERVAL = 0.25,
 	EQUIP_INTERVAL = 0.5,
@@ -46,8 +48,8 @@ local CFG = {
 	STEAL_MAX_TIME = 45,
 	STEAL_COOLDOWN = 1.2,
 	QUICK_MAX = 3,
-	FILE = "huongcuo_config.json",
-	RECON_FLAG = "huongcuo_reconnect.flag",
+	FILE = "huongcuto_config.json",
+	RECON_FLAG = "huongcuto_reconnect.flag",
 	LOADING_DURATION = 2,
 	BIOME_KEYWORD = "Cosmic Sanctuary",
 	BIOME_SCAN_INTERVAL = 10,
@@ -67,15 +69,18 @@ local CFG = {
 	B10_CHECK_INTERVAL = 0.25,
 	DIRECT_STUCK_TIME = 0.8,
 	HP_REFRESH = 0.5,
+	HP_REFRESH_BOOST = 1.5,
 	TAG_WIDTH = 190,
 	ORE_DEDUPE_DIST = 4,
 	HP_NEAR_DIST = 6,
 	DROP_RECOVER_TIMEOUT = 40,
 	DROP_REACH = 4,
 	BG_FPS = 24,
+	BG_FPS_BOOST = 5,
 	BG_POLLEN = 16,
 	BG_LEAVES = 9,
 	BG_ROOTS = 5,
+	BOOST_FPS_CAP = 60,
 }
 
 local TWEEN = {
@@ -158,7 +163,7 @@ local ST = {
 	waitMove = {stuckT = 0, lastPos = nil},
 	stealMove = {stuckT = 0, lastPos = nil},
 	reconnectedRun = false,
-	-- trứng đang cầm (theo tên) và trạng thái nhặt lại
+	boostOn = false,
 	heldName = nil,
 	heldPos = nil,
 	dropRec = {active = false, name = nil, pos = nil, startedAt = 0, missing = 0, mv = {stuckT = 0, lastPos = nil}},
@@ -408,7 +413,6 @@ local function scanAttrsLoose(o)
 	return nil
 end
 
--- text số (dạng "120/500" hoặc "HP 120") trong một GUI
 local function parseHpText(txt)
 	if type(txt) ~= "string" or txt == "" then return nil end
 	local a, b = string.match(txt, "(%d+)%s*/%s*(%d+)")
@@ -418,7 +422,6 @@ local function parseHpText(txt)
 	return nil
 end
 
--- tìm text HP trên các GUI nằm gần quặng, kể cả khi GUI không là con của quặng
 local function findNearbyHp(target, part)
 	if not part then return nil end
 	local scope = target.Parent
@@ -517,6 +520,7 @@ local function saveConfig()
 		auto = ST.autoEquipOn,
 		swing = ST.swingOn,
 		biome10 = ST.b10On,
+		boost = ST.boostOn,
 		afk = antiAfkOn,
 		reconnect = reconnectOn,
 		scale = ST.espScale,
@@ -559,7 +563,7 @@ local function checkReconnectRun()
 	return false
 end
 
-local wantEsp, wantWalk, wantSteal, wantPins = false, false, false, {}
+local wantEsp, wantWalk, wantSteal, wantBoost, wantPins = false, false, false, false, {}
 do
 	ST.reconnectedRun = checkReconnectRun()
 
@@ -595,6 +599,7 @@ do
 		wantEsp = saved.esp == true
 		wantWalk = saved.walk == true
 		wantSteal = saved.steal == true
+		wantBoost = saved.boost == true
 		if type(saved.pins) == "table" then
 			for _, id in ipairs(saved.pins) do
 				if type(id) == "string" then table.insert(wantPins, id) end
@@ -693,7 +698,6 @@ local function attachLine(e)
 	e.beam = beam
 end
 
--- kiểm tra line còn đúng không; thiếu, sai parent, hoặc trỏ vào attachment cũ thì dựng lại
 local function ensureLine(e)
 	if not ST.espOn or not e.part or not e.part.Parent then return end
 	local ra = refreshRootAtt()
@@ -848,7 +852,6 @@ local function syncTracked()
 	end
 end
 
--- ===== chống đếm trùng: một quặng có thể được nhận diện qua model, part và BillboardGui =====
 local function isSameOre(a, b)
 	if a == b then return true end
 	if a:IsDescendantOf(b) or b:IsDescendantOf(a) then return true end
@@ -928,7 +931,8 @@ end
 
 local function processQueue()
 	local n = 0
-	while ST.qHead <= ST.qTail and n < CFG.QUEUE_BUDGET do
+	local budget = ST.boostOn and CFG.QUEUE_BUDGET_BOOST or CFG.QUEUE_BUDGET
+	while ST.qHead <= ST.qTail and n < budget do
 		local inst = queue[ST.qHead]
 		queue[ST.qHead] = nil
 		ST.qHead = ST.qHead + 1
@@ -1298,7 +1302,6 @@ task.spawn(function()
 end)
 
 -- ===== đi thẳng tới đích =====
--- canJump = false: không nhảy khi kẹt (dùng cho đi tới quặng và chỗ đợi)
 local function directMove(hum, root, goal, mv, canJump)
 	if mv.lastPos and (root.Position - mv.lastPos).Magnitude < 0.4 then
 		mv.stuckT = mv.stuckT + 0.2
@@ -1314,129 +1317,253 @@ local function directMove(hum, root, goal, mv, canJump)
 end
 
 -- ===== tự nhặt lại trứng bị rơi =====
--- Ghi nhớ tên trứng đang cầm; nếu trứng biến khỏi người mà vẫn còn trong workspace thì đi nhặt lại.
--- Chạy trong vòng riêng, không phụ thuộc getHum() nên vẫn chạy khi bị ragdoll.
-local function charHoldsName(name)
-	if not name then return false end
-	local char = LocalPlayer.Character
-	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-	if char and char:FindFirstChild(name) then return true end
-	if bp and bp:FindFirstChild(name) then return true end
-	return false
-end
+do
+	local function charHoldsName(name)
+		if not name then return false end
+		local char = LocalPlayer.Character
+		local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+		if char and char:FindFirstChild(name) then return true end
+		if bp and bp:FindFirstChild(name) then return true end
+		return false
+	end
 
-local function findEggOnGround(name, near, radius)
-	local best, bestD = nil, radius
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if d.Name == name and not isOwn(d) and (d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart")) then
-			local h = d:IsA("BasePart") and d or d:FindFirstChild("Handle", true)
-			if h and h:IsA("BasePart") then
-				local dist = (h.Position - near).Magnitude
-				if dist <= bestD then best, bestD = h, dist end
+	local function findEggOnGround(name, near, radius)
+		local best, bestD = nil, radius
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d.Name == name and not isOwn(d) and (d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart")) then
+				local h = d:IsA("BasePart") and d or d:FindFirstChild("Handle", true)
+				if h and h:IsA("BasePart") then
+					local dist = (h.Position - near).Magnitude
+					if dist <= bestD then best, bestD = h, dist end
+				end
 			end
 		end
+		return best
 	end
-	return best
-end
 
--- chỉ bấm prompt gần trứng và có tên liên quan
-local function tryFirePromptNear(name, pos)
-	if typeof(fireproximityprompt) ~= "function" then return end
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Parent and d.Parent:IsA("BasePart") then
-			if (d.Parent.Position - pos).Magnitude <= CFG.DROP_REACH + 4
-				and string.find(d.Parent:GetFullName(), name, 1, true) then
-				pcall(fireproximityprompt, d)
-			end
-		end
-	end
-end
-
-local function finishDropRecovery(msg, col)
-	ST.dropRec.active = false
-	ST.dropRec.name = nil
-	ST.dropRec.pos = nil
-	if UI.notifyStatus then UI.notifyStatus(msg, col) end
-end
-
--- vòng quét: ghi nhớ trứng đang cầm và phát hiện khi nó rơi
-task.spawn(function()
-	while ST.alive do
-		task.wait(0.3)
-		if ST.uiReady and ST.stealOn and not ST.dropRec.active then
-			local char = LocalPlayer.Character
-			local root = char and char:FindFirstChild("HumanoidRootPart")
-			local held = char and char:FindFirstChildOfClass("Tool")
-			if held and not isPickaxe(held) then
-				ST.heldName = held.Name
-				if root then ST.heldPos = root.Position end
-			elseif ST.heldName and not charHoldsName(ST.heldName) then
-				local h = findEggOnGround(ST.heldName, ST.heldPos or (root and root.Position) or Vector3.new(), 200)
-				if h then
-					ST.dropRec.active = true
-					ST.dropRec.name = ST.heldName
-					ST.dropRec.pos = h.Position
-					ST.dropRec.startedAt = os.clock()
-					ST.dropRec.missing = 0
-					ST.dropRec.mv = {stuckT = 0, lastPos = nil}
-					ST.returningSteal = false
-					ST.walkTarget = nil
-					destroyStealLine()
-					if UI.notifyStatus then
-						UI.notifyStatus("trứng rơi (" .. ST.heldName .. ") → quay lại nhặt", Color3.fromRGB(255, 195, 70))
-					end
+	local function tryFirePromptNear(name, pos)
+		if typeof(fireproximityprompt) ~= "function" then return end
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Parent and d.Parent:IsA("BasePart") then
+				if (d.Parent.Position - pos).Magnitude <= CFG.DROP_REACH + 4
+					and string.find(d.Parent:GetFullName(), name, 1, true) then
+					pcall(fireproximityprompt, d)
 				end
 			end
 		end
 	end
-end)
 
--- vòng nhặt: chạy liên tục, không phụ thuộc vòng farm
-task.spawn(function()
-	while ST.alive do
-		task.wait(0.2)
-		local rec = ST.dropRec
-		if ST.uiReady and ST.stealOn and rec.active then
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local root = char and char:FindFirstChild("HumanoidRootPart")
+	local function finishDropRecovery(msg, col)
+		ST.dropRec.active = false
+		ST.dropRec.name = nil
+		ST.dropRec.pos = nil
+		if UI.notifyStatus then UI.notifyStatus(msg, col) end
+	end
 
-			if charHoldsName(rec.name) then
-				finishDropRecovery("đã nhặt lại trứng", Color3.fromRGB(70, 210, 130))
-				ST.heldName = rec.name
-				triggerStealReturn("nhặt lại")
-			elseif hum and root then
-				local st = hum:GetState()
-				local ragdolled = hum.PlatformStand
-					or st == Enum.HumanoidStateType.Ragdoll
-					or st == Enum.HumanoidStateType.FallingDown
-				if ragdolled or hum.Health <= 0 then
-					-- đang ngã thì không đếm timeout và không đi
-					rec.startedAt = os.clock()
-				elseif os.clock() - rec.startedAt >= CFG.DROP_RECOVER_TIMEOUT then
-					finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
-				else
-					local h = findEggOnGround(rec.name, root.Position, 200)
+	-- vòng quét: ghi nhớ trứng đang cầm và phát hiện khi nó rơi
+	task.spawn(function()
+		while ST.alive do
+			task.wait(0.3)
+			if ST.uiReady and ST.stealOn and not ST.dropRec.active then
+				local char = LocalPlayer.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local held = char and char:FindFirstChildOfClass("Tool")
+				if held and not isPickaxe(held) then
+					ST.heldName = held.Name
+					if root then ST.heldPos = root.Position end
+				elseif ST.heldName and not charHoldsName(ST.heldName) then
+					local h = findEggOnGround(ST.heldName, ST.heldPos or (root and root.Position) or Vector3.new(), 200)
 					if h then
-						rec.pos = h.Position
-						rec.missing = 0
-						if (root.Position - h.Position).Magnitude <= CFG.DROP_REACH then
-							hum:MoveTo(h.Position)
-							tryFirePromptNear(rec.name, h.Position)
-						else
-							directMove(hum, root, h.Position, rec.mv, true)
-						end
-					else
-						rec.missing = (rec.missing or 0) + 1
-						if rec.missing >= 15 then -- khoảng 3 giây không thấy trứng
-							finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
+						ST.dropRec.active = true
+						ST.dropRec.name = ST.heldName
+						ST.dropRec.pos = h.Position
+						ST.dropRec.startedAt = os.clock()
+						ST.dropRec.missing = 0
+						ST.dropRec.mv = {stuckT = 0, lastPos = nil}
+						ST.returningSteal = false
+						ST.walkTarget = nil
+						destroyStealLine()
+						if UI.notifyStatus then
+							UI.notifyStatus("trứng rơi (" .. ST.heldName .. ") → quay lại nhặt", Color3.fromRGB(255, 195, 70))
 						end
 					end
 				end
 			end
 		end
+	end)
+
+	-- vòng nhặt: chạy liên tục, không phụ thuộc vòng farm
+	task.spawn(function()
+		while ST.alive do
+			task.wait(0.2)
+			local rec = ST.dropRec
+			if ST.uiReady and ST.stealOn and rec.active then
+				local char = LocalPlayer.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+
+				if charHoldsName(rec.name) then
+					finishDropRecovery("đã nhặt lại trứng", Color3.fromRGB(70, 210, 130))
+					ST.heldName = rec.name
+					triggerStealReturn("nhặt lại")
+				elseif hum and root then
+					local st = hum:GetState()
+					local ragdolled = hum.PlatformStand
+						or st == Enum.HumanoidStateType.Ragdoll
+						or st == Enum.HumanoidStateType.FallingDown
+					if ragdolled or hum.Health <= 0 then
+						rec.startedAt = os.clock()
+					elseif os.clock() - rec.startedAt >= CFG.DROP_RECOVER_TIMEOUT then
+						finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
+					else
+						local h = findEggOnGround(rec.name, root.Position, 200)
+						if h then
+							rec.pos = h.Position
+							rec.missing = 0
+							if (root.Position - h.Position).Magnitude <= CFG.DROP_REACH then
+								hum:MoveTo(h.Position)
+								tryFirePromptNear(rec.name, h.Position)
+							else
+								directMove(hum, root, h.Position, rec.mv, true)
+							end
+						else
+							rec.missing = (rec.missing or 0) + 1
+							if rec.missing >= 15 then
+								finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- ===== FPS Booster =====
+-- Giảm chất lượng đồ họa, tắt bóng và hiệu ứng hạt của map, giới hạn FPS.
+-- Không đụng tới object của script (tên bắt đầu bằng SysOre). Tắt thì khôi phục giá trị gốc.
+do
+	local BOOST = {
+		savedQuality = nil,
+		savedShadows = nil,
+		savedDecoration = nil,
+		savedEffects = {},
+		savedCast = {},
+		conn = nil,
+	}
+
+	local BOOST_EFFECT_CLASSES = {"ParticleEmitter", "Trail", "Smoke", "Fire", "Sparkles"}
+
+	local function isBoostEffect(inst)
+		for _, c in ipairs(BOOST_EFFECT_CLASSES) do
+			if inst:IsA(c) then return true end
+		end
+		return false
 	end
-end)
+
+	local function boostOne(inst)
+		if isOwn(inst) then return end
+		if isBoostEffect(inst) then
+			if BOOST.savedEffects[inst] == nil then
+				BOOST.savedEffects[inst] = inst.Enabled
+			end
+			pcall(function() inst.Enabled = false end)
+		elseif inst:IsA("BasePart") then
+			if BOOST.savedCast[inst] == nil then
+				BOOST.savedCast[inst] = inst.CastShadow
+			end
+			pcall(function() inst.CastShadow = false end)
+		end
+	end
+
+	local function boostApplyAll()
+		local count = 0
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if not ST.boostOn then return end
+			boostOne(d)
+			count = count + 1
+			if count % 400 == 0 then task.wait() end
+		end
+	end
+
+	local function boostRestoreAll()
+		for inst, was in pairs(BOOST.savedEffects) do
+			if inst.Parent then pcall(function() inst.Enabled = was end) end
+		end
+		for inst, was in pairs(BOOST.savedCast) do
+			if inst.Parent then pcall(function() inst.CastShadow = was end) end
+		end
+		BOOST.savedEffects, BOOST.savedCast = {}, {}
+	end
+
+	local function boostSetGraphics(on)
+		pcall(function()
+			local r = settings().Rendering
+			if on then
+				if BOOST.savedQuality == nil then BOOST.savedQuality = r.QualityLevel end
+				r.QualityLevel = Enum.QualityLevel.Level01
+			elseif BOOST.savedQuality ~= nil then
+				r.QualityLevel = BOOST.savedQuality
+				BOOST.savedQuality = nil
+			end
+		end)
+		pcall(function()
+			local L = S.Lighting
+			if on then
+				if BOOST.savedShadows == nil then BOOST.savedShadows = L.GlobalShadows end
+				L.GlobalShadows = false
+			elseif BOOST.savedShadows ~= nil then
+				L.GlobalShadows = BOOST.savedShadows
+				BOOST.savedShadows = nil
+			end
+		end)
+		pcall(function()
+			local t = workspace.Terrain
+			if on then
+				if BOOST.savedDecoration == nil then BOOST.savedDecoration = t.Decoration end
+				t.Decoration = false
+			elseif BOOST.savedDecoration ~= nil then
+				t.Decoration = BOOST.savedDecoration
+				BOOST.savedDecoration = nil
+			end
+		end)
+	end
+
+	-- applyBoost không lưu config, dùng khi thoát script
+	local function applyBoost(on)
+		ST.boostOn = on
+		if BOOST.conn then
+			BOOST.conn:Disconnect()
+			BOOST.conn = nil
+		end
+		boostSetGraphics(on)
+		if on then
+			if typeof(setfpscap) == "function" then pcall(setfpscap, CFG.BOOST_FPS_CAP) end
+			BOOST.conn = workspace.DescendantAdded:Connect(function(inst)
+				if ST.boostOn then boostOne(inst) end
+			end)
+			task.spawn(boostApplyAll)
+		else
+			boostRestoreAll()
+			if typeof(setfpscap) == "function" then pcall(setfpscap, 0) end
+		end
+	end
+
+	local function setBoost(on)
+		applyBoost(on)
+		if UI.notifyStatus then
+			if on then
+				UI.notifyStatus("FPS booster: bật", Color3.fromRGB(70, 210, 130))
+			else
+				UI.notifyStatus("FPS booster: tắt", Color3.fromRGB(255, 195, 70))
+			end
+		end
+		saveConfig()
+	end
+
+	UI.applyBoost = applyBoost
+	UI.setBoost = setBoost
+end
 
 -- ===== auto farm ore + chỗ đợi quặng =====
 local function eligible(e)
@@ -1686,1226 +1813,1238 @@ table.insert(conns, S.GuiService.ErrorMessageChanged:Connect(function(msg)
 end))
 
 -- ===== GUI =====
-local container = getContainer()
-for _, name in ipairs({"Huongcuo", "system ore💎"}) do
-	local old = container:FindFirstChild(name)
-	if old then pcall(function() old:Destroy() end) end
-end
+do
+	local container = getContainer()
+	for _, name in ipairs({"Huongcuto", "Huongcuo", "system ore💎"}) do
+		local old = container:FindFirstChild(name)
+		if old then pcall(function() old:Destroy() end) end
+	end
 
-UI.gui = Instance.new("ScreenGui")
-UI.gui.Name = SCRIPT_NAME
-UI.gui.ResetOnSpawn = false
-UI.gui.IgnoreGuiInset = true
-UI.gui.DisplayOrder = 999999
-UI.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-UI.gui.Parent = container
+	UI.gui = Instance.new("ScreenGui")
+	UI.gui.Name = SCRIPT_NAME
+	UI.gui.ResetOnSpawn = false
+	UI.gui.IgnoreGuiInset = true
+	UI.gui.DisplayOrder = 999999
+	UI.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	UI.gui.Parent = container
 
-local function clampSquare()
-	local vp = getViewport()
-	local minY = topInset() + 4
-	ST.squareX = math.clamp(ST.squareX, 0, math.max(0, vp.X - CFG.ICON_SIZE))
-	ST.squareY = math.clamp(ST.squareY, minY, math.max(minY, vp.Y - CFG.ICON_SIZE - 4))
-end
-
-local function currentPos()
-	if ST.expanded then
+	local function clampSquare()
 		local vp = getViewport()
-		return math.max(0, (vp.X - ST.curSize.X) / 2), math.max(topInset() + 4, (vp.Y - ST.curSize.Y) / 2)
+		local minY = topInset() + 4
+		ST.squareX = math.clamp(ST.squareX, 0, math.max(0, vp.X - CFG.ICON_SIZE))
+		ST.squareY = math.clamp(ST.squareY, minY, math.max(minY, vp.Y - CFG.ICON_SIZE - 4))
 	end
-	return ST.squareX, ST.squareY
-end
 
-do
-	local vp = getViewport()
-	ST.squareX = vp.X - CFG.ICON_SIZE - 12
-	ST.squareY = topInset() + 60
-	clampSquare()
-end
-
-UI.island = Instance.new("Frame")
-UI.island.Name = "Island"
-do
-	local x, y = currentPos()
-	UI.island.Position = UDim2.fromOffset(x, y)
-end
-UI.island.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
-UI.island.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-UI.island.BackgroundTransparency = 0.04
-UI.island.BorderSizePixel = 0
-UI.island.ClipsDescendants = true
-UI.island.Visible = false
-UI.island.ZIndex = 20
-UI.island.Parent = UI.gui
-
-local islandGrad = Instance.new("UIGradient")
-islandGrad.Rotation = 90
-islandGrad.Color = ColorSequence.new(Color3.fromRGB(22, 22, 28), Color3.fromRGB(6, 6, 9))
-islandGrad.Parent = UI.island
-Instance.new("UICorner", UI.island).CornerRadius = UDim.new(0, 14)
-rainbowStroke(UI.island, 2, 0)
-rainbowStroke(UI.island, 6, 0.7)
-
--- ===== NỀN ĐỘNG: living green =====
-local bgLayer = Instance.new("Frame")
-bgLayer.Name = "LivingBg"
-bgLayer.Size = UDim2.fromScale(1, 1)
-bgLayer.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-bgLayer.BackgroundTransparency = 0
-bgLayer.BorderSizePixel = 0
-bgLayer.ClipsDescendants = true
-bgLayer.Active = false
-bgLayer.ZIndex = 21
-bgLayer.Visible = false
-bgLayer.Parent = UI.island
-Instance.new("UICorner", bgLayer).CornerRadius = UDim.new(0, 14)
-
-local bgGrad = Instance.new("UIGradient")
-bgGrad.Rotation = 90
-bgGrad.Color = ColorSequence.new(Color3.fromRGB(38, 96, 56), Color3.fromRGB(12, 34, 20))
-bgGrad.Parent = bgLayer
-
-local glow = Instance.new("Frame")
-glow.Name = "Glow"
-glow.AnchorPoint = Vector2.new(0.5, 0)
-glow.Size = UDim2.fromScale(0.95, 0.65)
-glow.Position = UDim2.fromScale(0.5, -0.12)
-glow.BackgroundColor3 = Color3.fromRGB(120, 230, 150)
-glow.BackgroundTransparency = 0.88
-glow.BorderSizePixel = 0
-glow.ZIndex = 1
-glow.Parent = bgLayer
-Instance.new("UICorner", glow).CornerRadius = UDim.new(1, 0)
-
-local rootFrames = {}
-local function mkRoot(x, y, len, rot, thick)
-	local r = Instance.new("Frame")
-	r.Name = "Root"
-	r.AnchorPoint = Vector2.new(0.5, 0.5)
-	r.Position = UDim2.fromScale(x, y)
-	r.Size = UDim2.fromOffset(thick, len)
-	r.Rotation = rot
-	r.BackgroundColor3 = Color3.fromRGB(64, 128, 80)
-	r.BackgroundTransparency = 0.4
-	r.BorderSizePixel = 0
-	r.ZIndex = 1
-	r.Parent = bgLayer
-	Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
-	table.insert(rootFrames, {frame = r, baseRot = rot, phase = math.random() * 6.28})
-end
-local ROOT_LAYOUT = {
-	{0.04, 0.55, 150, 18, 4},
-	{0.10, 0.80, 110, -24, 3},
-	{0.90, 0.35, 140, -15, 4},
-	{0.96, 0.70, 120, 22, 3},
-	{0.50, 1.00, 170, 4, 5},
-}
-for i = 1, math.min(CFG.BG_ROOTS, #ROOT_LAYOUT) do
-	local l = ROOT_LAYOUT[i]
-	mkRoot(l[1], l[2], l[3], l[4], l[5])
-end
-
-local leaves = {}
-for i = 1, CFG.BG_LEAVES do
-	local lf = Instance.new("Frame")
-	lf.Name = "Leaf"
-	lf.AnchorPoint = Vector2.new(0.5, 0.5)
-	lf.Position = UDim2.fromScale(0.08 + (i / CFG.BG_LEAVES) * 0.84, 0.15 + ((i * 37) % 60) / 100)
-	lf.Size = UDim2.fromOffset(8, 5)
-	lf.Rotation = (i * 47) % 90
-	lf.BackgroundColor3 = Color3.fromRGB(150, 240, 165)
-	lf.BackgroundTransparency = 0.4
-	lf.BorderSizePixel = 0
-	lf.ZIndex = 1
-	lf.Parent = bgLayer
-	Instance.new("UICorner", lf).CornerRadius = UDim.new(1, 0)
-	table.insert(leaves, {frame = lf, phase = i * 0.9})
-end
-
-local pollen = {}
-for i = 1, CFG.BG_POLLEN do
-	local p = Instance.new("Frame")
-	p.Name = "Pollen"
-	p.AnchorPoint = Vector2.new(0.5, 0.5)
-	local bx = ((i * 73) % 100) / 100
-	local by = ((i * 41) % 100) / 100
-	p.Position = UDim2.fromScale(bx, by)
-	p.Size = UDim2.fromOffset(3, 3)
-	p.BackgroundColor3 = Color3.fromRGB(230, 255, 210)
-	p.BackgroundTransparency = 0.25
-	p.BorderSizePixel = 0
-	p.ZIndex = 1
-	p.Parent = bgLayer
-	Instance.new("UICorner", p).CornerRadius = UDim.new(1, 0)
-	table.insert(pollen, {frame = p, bx = bx, by = by, phase = i * 0.7, speed = 0.15 + (i % 5) * 0.05})
-end
-
-task.spawn(function()
-	local t = 0
-	local dtTarget = 1 / CFG.BG_FPS
-	while ST.alive and bgLayer.Parent do
-		local dt = task.wait(dtTarget)
-		if bgLayer.Visible then
-			t = t + dt
-			for _, r in ipairs(rootFrames) do
-				if r.frame.Parent then
-					r.frame.Rotation = r.baseRot + math.sin(t * 0.6 + r.phase) * 2.5
-				end
-			end
-			for _, lf in ipairs(leaves) do
-				if lf.frame.Parent then
-					lf.frame.BackgroundTransparency = 0.3 + math.abs(math.sin(t * 1.2 + lf.phase)) * 0.5
-				end
-			end
-			for _, p in ipairs(pollen) do
-				if p.frame.Parent then
-					local rise = (t * p.speed * 0.05) % 1
-					local y = p.by - rise
-					if y < -0.05 then y = y + 1.1 end
-					local x = p.bx + math.sin(t * p.speed + p.phase) * 0.025
-					p.frame.Position = UDim2.fromScale(x, y)
-					p.frame.BackgroundTransparency = 0.25 + math.abs(math.sin(t + p.phase)) * 0.5
-				end
-			end
-			glow.BackgroundTransparency = 0.84 + math.sin(t * 0.8) * 0.06
+	local function currentPos()
+		if ST.expanded then
+			local vp = getViewport()
+			return math.max(0, (vp.X - ST.curSize.X) / 2), math.max(topInset() + 4, (vp.Y - ST.curSize.Y) / 2)
 		end
+		return ST.squareX, ST.squareY
 	end
-end)
 
-UI.expandedGroup = Instance.new("Frame")
-UI.expandedGroup.Name = "Expanded"
-UI.expandedGroup.Size = UDim2.fromScale(1, 1)
-UI.expandedGroup.BackgroundTransparency = 1
-UI.expandedGroup.Visible = false
-UI.expandedGroup.ZIndex = 22
-UI.expandedGroup.Parent = UI.island
+	do
+		local vp = getViewport()
+		ST.squareX = vp.X - CFG.ICON_SIZE - 12
+		ST.squareY = topInset() + 60
+		clampSquare()
+	end
 
-mkLabel(UI.island, {
-	Text = "💎",
-	Font = Enum.Font.GothamBold,
-	TextSize = 24,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
-	ZIndex = 22,
-})
+	UI.island = Instance.new("Frame")
+	UI.island.Name = "Island"
+	do
+		local x, y = currentPos()
+		UI.island.Position = UDim2.fromOffset(x, y)
+	end
+	UI.island.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
+	UI.island.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+	UI.island.BackgroundTransparency = 0.04
+	UI.island.BorderSizePixel = 0
+	UI.island.ClipsDescendants = true
+	UI.island.Visible = false
+	UI.island.ZIndex = 20
+	UI.island.Parent = UI.gui
 
-mkLabel(UI.expandedGroup, {
-	Text = SCRIPT_NAME,
-	Font = Enum.Font.GothamBold,
-	TextSize = 15,
-	Position = UDim2.fromOffset(CFG.ICON_SIZE + 6, 0),
-	Size = UDim2.fromOffset(105, CFG.ICON_SIZE),
-	ZIndex = 24,
-})
+	local islandGrad = Instance.new("UIGradient")
+	islandGrad.Rotation = 90
+	islandGrad.Color = ColorSequence.new(Color3.fromRGB(22, 22, 28), Color3.fromRGB(6, 6, 9))
+	islandGrad.Parent = UI.island
+	Instance.new("UICorner", UI.island).CornerRadius = UDim.new(0, 14)
+	rainbowStroke(UI.island, 2, 0)
+	rainbowStroke(UI.island, 6, 0.7)
 
-local tabMain = Instance.new("TextButton")
-tabMain.Name = "TabMain"
-tabMain.Position = UDim2.fromOffset(172, 14)
-tabMain.Size = UDim2.fromOffset(72, 24)
-tabMain.Font = Enum.Font.GothamBold
-tabMain.TextSize = 12
-tabMain.TextColor3 = Color3.fromRGB(255, 255, 255)
-tabMain.Text = "Main"
-tabMain.AutoButtonColor = false
-tabMain.BorderSizePixel = 0
-tabMain.Active = true
-tabMain.ZIndex = 28
-tabMain.Parent = UI.expandedGroup
-Instance.new("UICorner", tabMain).CornerRadius = UDim.new(0, 8)
+	-- ===== NỀN ĐỘNG: living green =====
+	local bgLayer = Instance.new("Frame")
+	bgLayer.Name = "LivingBg"
+	bgLayer.Size = UDim2.fromScale(1, 1)
+	bgLayer.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	bgLayer.BackgroundTransparency = 0
+	bgLayer.BorderSizePixel = 0
+	bgLayer.ClipsDescendants = true
+	bgLayer.Active = false
+	bgLayer.ZIndex = 21
+	bgLayer.Visible = false
+	bgLayer.Parent = UI.island
+	Instance.new("UICorner", bgLayer).CornerRadius = UDim.new(0, 14)
 
-local tabQuick = Instance.new("TextButton")
-tabQuick.Name = "TabQuick"
-tabQuick.Position = UDim2.fromOffset(250, 14)
-tabQuick.Size = UDim2.fromOffset(88, 24)
-tabQuick.Font = Enum.Font.GothamBold
-tabQuick.TextSize = 12
-tabQuick.TextColor3 = Color3.fromRGB(255, 255, 255)
-tabQuick.Text = "Quick Key"
-tabQuick.AutoButtonColor = false
-tabQuick.BorderSizePixel = 0
-tabQuick.Active = true
-tabQuick.ZIndex = 28
-tabQuick.Parent = UI.expandedGroup
-Instance.new("UICorner", tabQuick).CornerRadius = UDim.new(0, 8)
+	local bgGrad = Instance.new("UIGradient")
+	bgGrad.Rotation = 90
+	bgGrad.Color = ColorSequence.new(Color3.fromRGB(38, 96, 56), Color3.fromRGB(12, 34, 20))
+	bgGrad.Parent = bgLayer
 
-UI.statsLbl = mkLabel(UI.expandedGroup, {
-	Text = "FPS -- · PING --",
-	TextSize = 10,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	TextColor3 = Color3.fromRGB(170, 170, 178),
-	Position = UDim2.fromOffset(342, 6),
-	Size = UDim2.new(1, -376, 0, 14),
-	ZIndex = 24,
-})
-UI.posLbl = mkLabel(UI.expandedGroup, {
-	Text = "POS --",
-	TextSize = 10,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	TextColor3 = Color3.fromRGB(170, 170, 178),
-	Position = UDim2.fromOffset(342, 22),
-	Size = UDim2.new(1, -376, 0, 14),
-	ZIndex = 24,
-})
+	local glow = Instance.new("Frame")
+	glow.Name = "Glow"
+	glow.AnchorPoint = Vector2.new(0.5, 0)
+	glow.Size = UDim2.fromScale(0.95, 0.65)
+	glow.Position = UDim2.fromScale(0.5, -0.12)
+	glow.BackgroundColor3 = Color3.fromRGB(120, 230, 150)
+	glow.BackgroundTransparency = 0.88
+	glow.BorderSizePixel = 0
+	glow.ZIndex = 1
+	glow.Parent = bgLayer
+	Instance.new("UICorner", glow).CornerRadius = UDim.new(1, 0)
 
-local topDivider = Instance.new("Frame")
-topDivider.Position = UDim2.fromOffset(12, 54)
-topDivider.Size = UDim2.new(1, -24, 0, 1)
-topDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-topDivider.BackgroundTransparency = 0.85
-topDivider.BorderSizePixel = 0
-topDivider.ZIndex = 23
-topDivider.Parent = UI.expandedGroup
-
-local mainBody = Instance.new("Frame")
-mainBody.Position = UDim2.fromOffset(0, 58)
-mainBody.Size = UDim2.new(1, 0, 1, -58)
-mainBody.BackgroundTransparency = 1
-mainBody.ZIndex = 24
-mainBody.Parent = UI.expandedGroup
-
-local leftPane = Instance.new("ScrollingFrame")
-leftPane.Position = UDim2.fromOffset(10, 0)
-leftPane.Size = UDim2.fromOffset(214, 186)
-leftPane.BackgroundTransparency = 1
-leftPane.BorderSizePixel = 0
-leftPane.ScrollBarThickness = 3
-leftPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
-leftPane.ScrollingDirection = Enum.ScrollingDirection.Y
-leftPane.CanvasSize = UDim2.new(0, 0, 0, 190)
-leftPane.ZIndex = 25
-leftPane.Parent = mainBody
-
-mkLabel(leftPane, {Text = "chạm ưu tiên · ▲▼ thứ tự", TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
-
-local midDivider = Instance.new("Frame")
-midDivider.Position = UDim2.fromOffset(229, 2)
-midDivider.Size = UDim2.fromOffset(1, 182)
-midDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-midDivider.BackgroundTransparency = 0.85
-midDivider.BorderSizePixel = 0
-midDivider.ZIndex = 24
-midDivider.Parent = mainBody
-
-local rightPane = Instance.new("ScrollingFrame")
-rightPane.Position = UDim2.fromOffset(236, 0)
-rightPane.Size = UDim2.fromOffset(234, 186)
-rightPane.BackgroundTransparency = 1
-rightPane.BorderSizePixel = 0
-rightPane.ScrollBarThickness = 3
-rightPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
-rightPane.ScrollingDirection = Enum.ScrollingDirection.Y
-rightPane.CanvasSize = UDim2.new(0, 0, 0, 410)
-rightPane.ZIndex = 25
-rightPane.Parent = mainBody
-
-local function mkArrow(parent, text, posX)
-	local b = Instance.new("TextButton")
-	b.AnchorPoint = Vector2.new(1, 0)
-	b.Position = UDim2.new(1, posX, 0, 1)
-	b.Size = UDim2.fromOffset(17, 17)
-	b.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 9
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Text = text
-	b.AutoButtonColor = false
-	b.BorderSizePixel = 0
-	b.ZIndex = 26
-	b.Parent = parent
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-	return b
-end
-
-for i, ore in ipairs(ORES) do
-	local row = Instance.new("TextButton")
-	row.Position = UDim2.fromOffset(0, 16 + (i - 1) * 23)
-	row.Size = UDim2.new(1, -6, 0, 20)
-	row.BackgroundColor3 = ore.color
-	row.BackgroundTransparency = 1
-	row.AutoButtonColor = false
-	row.Text = ""
-	row.ZIndex = 25
-	row.Parent = leftPane
-	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
-
-	local dot = Instance.new("Frame")
-	dot.Size = UDim2.fromOffset(8, 8)
-	dot.Position = UDim2.fromOffset(6, 6)
-	dot.BackgroundColor3 = ore.color
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 26
-	dot.Parent = row
-	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
-	local nameLbl = mkLabel(row, {Text = ore.label, TextSize = 11, Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -76, 1, 0), ZIndex = 26})
-	local countLbl = mkLabel(row, {Text = "0", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -40, 0, 0), Size = UDim2.fromOffset(22, 20), ZIndex = 26})
-	local upBtn = mkArrow(row, "▲", -20)
-	local downBtn = mkArrow(row, "▼", -2)
-
-	rows[ore.key] = {
-		refresh = function()
-			local rank = oreRank(ore.key)
-			local sel = priority[ore.key] == true
-			nameLbl.Text = rank .. ". " .. (sel and "★ " or "") .. ore.label
-			row.BackgroundTransparency = sel and 0.75 or 1
-			countLbl.Text = tostring(knownCount[ore.key] or 0)
-			row.Position = UDim2.fromOffset(0, 16 + (rank - 1) * 23)
-		end,
+	local rootFrames = {}
+	local function mkRoot(x, y, len, rot, thick)
+		local r = Instance.new("Frame")
+		r.Name = "Root"
+		r.AnchorPoint = Vector2.new(0.5, 0.5)
+		r.Position = UDim2.fromScale(x, y)
+		r.Size = UDim2.fromOffset(thick, len)
+		r.Rotation = rot
+		r.BackgroundColor3 = Color3.fromRGB(64, 128, 80)
+		r.BackgroundTransparency = 0.4
+		r.BorderSizePixel = 0
+		r.ZIndex = 1
+		r.Parent = bgLayer
+		Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
+		table.insert(rootFrames, {frame = r, baseRot = rot, phase = math.random() * 6.28})
+	end
+	local ROOT_LAYOUT = {
+		{0.04, 0.55, 150, 18, 4},
+		{0.10, 0.80, 110, -24, 3},
+		{0.90, 0.35, 140, -15, 4},
+		{0.96, 0.70, 120, 22, 3},
+		{0.50, 1.00, 170, 4, 5},
 	}
-
-	upBtn.Activated:Connect(function()
-		local idx = oreRank(ore.key)
-		if idx > 1 then oreOrder[idx], oreOrder[idx - 1] = oreOrder[idx - 1], oreOrder[idx] end
-		for _, r in pairs(rows) do r.refresh() end
-		saveConfig()
-	end)
-
-	downBtn.Activated:Connect(function()
-		local idx = oreRank(ore.key)
-		if idx < #oreOrder then oreOrder[idx], oreOrder[idx + 1] = oreOrder[idx + 1], oreOrder[idx] end
-		for _, r in pairs(rows) do r.refresh() end
-		saveConfig()
-	end)
-
-	row.Activated:Connect(function()
-		priority[ore.key] = not priority[ore.key] and true or nil
-		rows[ore.key].refresh()
-		syncTracked()
-		saveConfig()
-	end)
-end
-
-local function makeToggle(parent, y, text, initial, onChange, compact)
-	local state = initial
-	local rowH = compact and 26 or 30
-	mkLabel(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, y), Size = UDim2.new(0.62, 0, 0, rowH), ZIndex = 25})
-
-	local btn = Instance.new("TextButton")
-	btn.AnchorPoint = Vector2.new(1, 0)
-	btn.Position = UDim2.new(1, -8, 0, y + (compact and 1 or 2))
-	btn.Size = UDim2.fromOffset(50, 24)
-	btn.Text = ""
-	btn.AutoButtonColor = false
-	btn.BorderSizePixel = 0
-	btn.BackgroundColor3 = CFG.OFF_COLOR
-	btn.ZIndex = 25
-	btn.Parent = parent
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-	local bg = Instance.new("UIGradient")
-	bg.Rotation = 90
-	bg.Parent = btn
-	rainbowStroke(btn, 1.5, 0.2)
-
-	local knob = Instance.new("Frame")
-	knob.AnchorPoint = Vector2.new(0.5, 0.5)
-	knob.Size = UDim2.fromOffset(18, 18)
-	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	knob.BorderSizePixel = 0
-	knob.ZIndex = 26
-	knob.Parent = btn
-	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-	local function render(animate)
-		local color = state and CFG.ON_COLOR or CFG.OFF_COLOR
-		local pos = UDim2.fromOffset(state and 37 or 13, 12)
-		bg.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.25), color:Lerp(Color3.new(0, 0, 0), 0.25))
-		if animate then
-			tween(btn, TWEEN.SMOOTH, {BackgroundColor3 = color})
-			tween(knob, TWEEN.BOUNCE, {Position = pos})
-		else
-			btn.BackgroundColor3 = color
-			knob.Position = pos
-		end
+	for i = 1, math.min(CFG.BG_ROOTS, #ROOT_LAYOUT) do
+		local l = ROOT_LAYOUT[i]
+		mkRoot(l[1], l[2], l[3], l[4], l[5])
 	end
 
-	local api = {}
-	function api.get() return state end
-	function api.set(v, silent)
-		state = v
-		render(not silent)
-		if not silent and onChange then onChange(v) end
+	local leaves = {}
+	for i = 1, CFG.BG_LEAVES do
+		local lf = Instance.new("Frame")
+		lf.Name = "Leaf"
+		lf.AnchorPoint = Vector2.new(0.5, 0.5)
+		lf.Position = UDim2.fromScale(0.08 + (i / CFG.BG_LEAVES) * 0.84, 0.15 + ((i * 37) % 60) / 100)
+		lf.Size = UDim2.fromOffset(8, 5)
+		lf.Rotation = (i * 47) % 90
+		lf.BackgroundColor3 = Color3.fromRGB(150, 240, 165)
+		lf.BackgroundTransparency = 0.4
+		lf.BorderSizePixel = 0
+		lf.ZIndex = 1
+		lf.Parent = bgLayer
+		Instance.new("UICorner", lf).CornerRadius = UDim.new(1, 0)
+		table.insert(leaves, {frame = lf, phase = i * 0.9})
 	end
-	btn.Activated:Connect(function() api.set(not state) end)
-	render(false)
-	return api
-end
 
-UI.espToggle = makeToggle(rightPane, 2, "ESP ore", false, function(on)
-	if on then startESP() else stopESP() end
-	saveConfig()
-end, true)
-
-UI.autoToggle = makeToggle(rightPane, 30, "Auto pickaxe", ST.autoEquipOn, function(on)
-	ST.autoEquipOn = on
-	saveConfig()
-end, true)
-
-UI.walkToggle = makeToggle(rightPane, 58, "Auto farm ore", false, function(on)
-	ST.walkOn = on
-	if on then
-		if not ST.waitPos then
-			local root = getRoot()
-			if root then setWaitPos(root.Position) end
-		end
-	else
-		stopWalking()
+	local pollen = {}
+	for i = 1, CFG.BG_POLLEN do
+		local p = Instance.new("Frame")
+		p.Name = "Pollen"
+		p.AnchorPoint = Vector2.new(0.5, 0.5)
+		local bx = ((i * 73) % 100) / 100
+		local by = ((i * 41) % 100) / 100
+		p.Position = UDim2.fromScale(bx, by)
+		p.Size = UDim2.fromOffset(3, 3)
+		p.BackgroundColor3 = Color3.fromRGB(230, 255, 210)
+		p.BackgroundTransparency = 0.25
+		p.BorderSizePixel = 0
+		p.ZIndex = 1
+		p.Parent = bgLayer
+		Instance.new("UICorner", p).CornerRadius = UDim.new(1, 0)
+		table.insert(pollen, {frame = p, bx = bx, by = by, phase = i * 0.7, speed = 0.15 + (i % 5) * 0.05})
 	end
-	saveConfig()
-end, true)
 
-UI.stealToggle = makeToggle(rightPane, 86, "Auto steal", false, function(on)
-	setStealEnabled(on)
-end, true)
-
-UI.afkToggle = makeToggle(leftPane, 138, "Anti AFK", antiAfkOn, function(on)
-	antiAfkOn = on
-	saveConfig()
-end, true)
-
-UI.reconToggle = makeToggle(leftPane, 164, "Auto reconnect", reconnectOn, function(on)
-	reconnectOn = on
-	saveConfig()
-end, true)
-
-UI.stealPosLbl = mkLabel(rightPane, {
-	Text = string.format("về: X %d · Y %d · Z %d",
-		math.floor(ST.stealReturnPos.X + 0.5), math.floor(ST.stealReturnPos.Y + 0.5), math.floor(ST.stealReturnPos.Z + 0.5)),
-	TextSize = 10,
-	TextColor3 = Color3.fromRGB(150, 150, 160),
-	Position = UDim2.fromOffset(6, 114),
-	Size = UDim2.new(1, -14, 0, 12),
-	ZIndex = 25,
-})
-
-local WAIT_Y = 130
-mkLabel(rightPane, {Text = "Chỗ đợi quặng", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, WAIT_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
-local waitBtn = Instance.new("TextButton")
-waitBtn.AnchorPoint = Vector2.new(1, 0)
-waitBtn.Position = UDim2.new(1, -8, 0, WAIT_Y)
-waitBtn.Size = UDim2.fromOffset(68, 24)
-waitBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-waitBtn.Font = Enum.Font.GothamBold
-waitBtn.TextSize = 11
-waitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-waitBtn.Text = "Đặt đây"
-waitBtn.AutoButtonColor = false
-waitBtn.BorderSizePixel = 0
-waitBtn.ZIndex = 25
-waitBtn.Parent = rightPane
-Instance.new("UICorner", waitBtn).CornerRadius = UDim.new(0, 7)
-
-UI.waitLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, WAIT_Y + 24), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
-
-setWaitPos = function(v)
-	ST.waitPos = v
-	UI.waitLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
-	saveConfig()
-end
-
-waitBtn.Activated:Connect(function()
-	local root = getRoot()
-	if root then setWaitPos(root.Position) end
-end)
-setWaitPos(ST.waitPos)
-
-local HOP_Y = 170
-mkLabel(rightPane, {Text = "Hop Server", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, HOP_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
-local hopBtn = Instance.new("TextButton")
-hopBtn.AnchorPoint = Vector2.new(1, 0)
-hopBtn.Position = UDim2.new(1, -8, 0, HOP_Y)
-hopBtn.Size = UDim2.fromOffset(68, 24)
-hopBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-hopBtn.Font = Enum.Font.GothamBold
-hopBtn.TextSize = 11
-hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hopBtn.Text = "Hop ngay"
-hopBtn.AutoButtonColor = false
-hopBtn.BorderSizePixel = 0
-hopBtn.ZIndex = 25
-hopBtn.Parent = rightPane
-Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 7)
-rainbowStroke(hopBtn, 1.5, 0.2)
-hopBtn.Activated:Connect(hopServer)
-
-local SIZE_Y = 200
-local DIST_Y = 230
-
-local function mkStepBtn(y, text, xOff)
-	local b = Instance.new("TextButton")
-	b.AnchorPoint = Vector2.new(1, 0)
-	b.Position = UDim2.new(1, xOff, 0, y)
-	b.Size = UDim2.fromOffset(24, 24)
-	b.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 15
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Text = text
-	b.AutoButtonColor = false
-	b.BorderSizePixel = 0
-	b.ZIndex = 25
-	b.Parent = rightPane
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
-	return b
-end
-
-local function applyTagScale()
-	for _, e in pairs(tracked) do
-		e.bb.Size = UDim2.fromOffset(CFG.TAG_WIDTH * ST.espScale, 22 * ST.espScale)
-		e.lbl.TextSize = math.max(6, math.floor(13 * ST.espScale + 0.5))
-	end
-end
-
-mkLabel(rightPane, {Text = "Kích thước ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, SIZE_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
-local sizeMinus = mkStepBtn(SIZE_Y, "-", -76)
-local sizePlus = mkStepBtn(SIZE_Y, "+", -8)
-UI.sizeValLbl = mkLabel(rightPane, {Text = string.format("%.1fx", ST.espScale), Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, SIZE_Y), Size = UDim2.fromOffset(28, 24), ZIndex = 25})
-sizeMinus.Activated:Connect(function()
-	ST.espScale = math.clamp(math.floor((ST.espScale - CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
-	UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
-	applyTagScale()
-	saveConfig()
-end)
-sizePlus.Activated:Connect(function()
-	ST.espScale = math.clamp(math.floor((ST.espScale + CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
-	UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
-	applyTagScale()
-	saveConfig()
-end)
-
-mkLabel(rightPane, {Text = "Khoảng cách ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, DIST_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
-local distMinus = mkStepBtn(DIST_Y, "-", -76)
-local distPlus = mkStepBtn(DIST_Y, "+", -8)
-UI.distValLbl = mkLabel(rightPane, {Text = ST.maxDist .. "m", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, DIST_Y), Size = UDim2.fromOffset(32, 24), ZIndex = 25})
-distMinus.Activated:Connect(function()
-	ST.maxDist = math.clamp(ST.maxDist - CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
-	UI.distValLbl.Text = ST.maxDist .. "m"
-	saveConfig()
-end)
-distPlus.Activated:Connect(function()
-	ST.maxDist = math.clamp(ST.maxDist + CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
-	UI.distValLbl.Text = ST.maxDist .. "m"
-	saveConfig()
-end)
-
-UI.statusLbl = mkLabel(rightPane, {Text = "tắt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 260), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
-UI.biomeLbl = mkLabel(rightPane, {Text = "biome: đang dò...", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 275), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
-
-UI.swingToggle = makeToggle(rightPane, 294, "Auto swing", ST.swingOn, function(on)
-	ST.swingOn = on
-	saveConfig()
-end, true)
-
-UI.b10Toggle = makeToggle(rightPane, 322, "Auto biome 10", ST.b10On, function(on)
-	ST.b10On = on
-	if not on then cancelBiome10() end
-	if on and not ST.b10SpawnPos and UI.notifyStatus then
-		UI.notifyStatus("auto biome 10: hãy đặt điểm hồi sinh trước", Color3.fromRGB(255, 195, 70))
-	end
-	saveConfig()
-end, true)
-
-mkLabel(rightPane, {Text = "Điểm hồi sinh", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, 350), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
-local spawnBtn = Instance.new("TextButton")
-spawnBtn.AnchorPoint = Vector2.new(1, 0)
-spawnBtn.Position = UDim2.new(1, -8, 0, 350)
-spawnBtn.Size = UDim2.fromOffset(68, 24)
-spawnBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-spawnBtn.Font = Enum.Font.GothamBold
-spawnBtn.TextSize = 11
-spawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-spawnBtn.Text = "Đặt đây"
-spawnBtn.AutoButtonColor = false
-spawnBtn.BorderSizePixel = 0
-spawnBtn.ZIndex = 25
-spawnBtn.Parent = rightPane
-Instance.new("UICorner", spawnBtn).CornerRadius = UDim.new(0, 7)
-
-UI.spawnLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 374), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
-mkLabel(rightPane, {
-	Text = string.format("vùng 666m quanh điểm · waypoint: X %d · Y %d · Z %d",
-		math.floor(CFG.B10_WAYPOINT.X + 0.5), math.floor(CFG.B10_WAYPOINT.Y + 0.5), math.floor(CFG.B10_WAYPOINT.Z + 0.5)),
-	TextSize = 10,
-	TextColor3 = Color3.fromRGB(150, 150, 160),
-	Position = UDim2.fromOffset(6, 390),
-	Size = UDim2.new(1, -14, 0, 12),
-	ZIndex = 25,
-})
-
-setB10Spawn = function(v)
-	ST.b10SpawnPos = v
-	ST.b10Inside = false
-	UI.spawnLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
-	saveConfig()
-end
-
-spawnBtn.Activated:Connect(function()
-	local root = getRoot()
-	if root then setB10Spawn(root.Position) end
-end)
-setB10Spawn(ST.b10SpawnPos)
-
--- ===== Quick Key =====
-local FUNCS = {
-	{id = "esp", label = "ESP ore", order = 1, get = function() return ST.espOn end, set = function(v) UI.espToggle.set(v) end},
-	{id = "auto", label = "Auto pickaxe", order = 2, get = function() return ST.autoEquipOn end, set = function(v) UI.autoToggle.set(v) end},
-	{id = "walk", label = "Auto farm ore", order = 3, get = function() return ST.walkOn end, set = function(v) UI.walkToggle.set(v) end},
-	{id = "steal", label = "Auto steal", order = 4, get = function() return ST.stealOn end, set = function(v) UI.stealToggle.set(v) end},
-	{id = "swing", label = "Auto swing", order = 5, get = function() return ST.swingOn end, set = function(v) UI.swingToggle.set(v) end},
-	{id = "b10", label = "Auto biome 10", order = 6, get = function() return ST.b10On end, set = function(v) UI.b10Toggle.set(v) end},
-	{id = "hop", label = "Hop Server", order = 7, action = hopServer},
-}
-for _, f in ipairs(FUNCS) do FUNC_BY_ID[f.id] = f end
-
-local function pinnedCount()
-	local n = 0
-	for _, p in pairs(pills) do if p then n = n + 1 end end
-	return n
-end
-
-local function refreshQuickBarVis()
-	if not UI.quickBar then return end
-	local count = pinnedCount()
-	UI.quickBar.Visible = ST.uiReady and (count > 0)
-	if count > 0 then
-		UI.quickBar.Size = UDim2.fromOffset(174, count * 50 - 8)
-	end
-end
-
-UI.quickBar = Instance.new("Frame")
-UI.quickBar.Name = "SysOreQuickBar"
-UI.quickBar.BackgroundTransparency = 1
-UI.quickBar.Size = UDim2.fromOffset(174, 42)
-UI.quickBar.Visible = false
-UI.quickBar.ZIndex = 35
-UI.quickBar.Parent = UI.gui
-
-local quickLayout = Instance.new("UIListLayout")
-quickLayout.Padding = UDim.new(0, 8)
-quickLayout.SortOrder = Enum.SortOrder.LayoutOrder
-quickLayout.Parent = UI.quickBar
-
-local function placeQuickBar()
-	local vp = getViewport()
-	UI.quickBar.Position = UDim2.fromOffset(10, math.floor(vp.Y * 0.32))
-end
-placeQuickBar()
-
-local function addPill(f)
-	if pills[f.id] then refreshQuickBarVis() return end
-	local wrap = Instance.new("Frame")
-	wrap.Name = "SysOrePill"
-	wrap.Size = UDim2.fromOffset(174, 42)
-	wrap.BackgroundTransparency = 1
-	wrap.LayoutOrder = f.order
-	wrap.ZIndex = 35
-	wrap.Parent = UI.quickBar
-
-	local ring = Instance.new("Frame")
-	ring.Size = UDim2.fromScale(1, 1)
-	ring.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	ring.BorderSizePixel = 0
-	ring.ZIndex = 36
-	ring.Parent = wrap
-	Instance.new("UICorner", ring).CornerRadius = UDim.new(0, 21)
-	rainbowFill(ring)
-
-	local btn = Instance.new("TextButton")
-	btn.Position = UDim2.fromOffset(2, 2)
-	btn.Size = UDim2.new(1, -4, 1, -4)
-	btn.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-	btn.BorderSizePixel = 0
-	btn.AutoButtonColor = false
-	btn.Text = ""
-	btn.ZIndex = 37
-	btn.Parent = wrap
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 19)
-
-	local bg = Instance.new("UIGradient")
-	bg.Rotation = 90
-	bg.Color = ColorSequence.new(Color3.fromRGB(26, 26, 34), Color3.fromRGB(8, 8, 12))
-	bg.Parent = btn
-
-	mkLabel(btn, {Text = f.label, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -52, 1, 0), ZIndex = 38})
-
-	local dot = Instance.new("Frame")
-	dot.AnchorPoint = Vector2.new(1, 0.5)
-	dot.Position = UDim2.new(1, -12, 0.5, 0)
-	dot.Size = UDim2.fromOffset(12, 12)
-	dot.BackgroundColor3 = CFG.OFF_COLOR
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 38
-	dot.Parent = btn
-	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-	local dotStroke = rainbowStroke(dot, 1.5, 1)
-
-	pills[f.id] = {wrap = wrap, dot = dot, bg = bg, dotStroke = dotStroke}
-	refreshQuickBarVis()
-
-	btn.Activated:Connect(function()
-		if f.action then f.action() elseif f.set and f.get then f.set(not f.get()) end
-	end)
-end
-
-local function removePill(id)
-	local p = pills[id]
-	if p then
-		pcall(function() p.wrap:Destroy() end)
-		pills[id] = nil
-	end
-	refreshQuickBarVis()
-end
-
-local quickScroller = Instance.new("ScrollingFrame")
-quickScroller.Position = UDim2.fromOffset(14, 62)
-quickScroller.Size = UDim2.new(1, -28, 1, -68)
-quickScroller.BackgroundTransparency = 1
-quickScroller.BorderSizePixel = 0
-quickScroller.ScrollBarThickness = 3
-quickScroller.CanvasSize = UDim2.new(0, 0, 0, 260)
-quickScroller.Visible = false
-quickScroller.ZIndex = 25
-quickScroller.Parent = UI.expandedGroup
-
-local QUICK_HINT = "bật tối đa " .. CFG.QUICK_MAX .. " nút để hiện ra ngoài"
-local quickMsg = mkLabel(quickScroller, {Text = QUICK_HINT, TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
-
-local quickToggles = {}
-for i, f in ipairs(FUNCS) do
-	local col = (i - 1) % 2
-	local rowIdx = math.floor((i - 1) / 2)
-	local cell = Instance.new("Frame")
-	cell.Position = UDim2.fromOffset(col * 226, 20 + rowIdx * 36)
-	cell.Size = UDim2.fromOffset(218, 30)
-	cell.BackgroundTransparency = 1
-	cell.ZIndex = 25
-	cell.Parent = quickScroller
-
-	quickToggles[f.id] = makeToggle(cell, 0, f.label, false, function(on)
-		if on then
-			if pinnedCount() >= CFG.QUICK_MAX then
-				quickToggles[f.id].set(false, true)
-				quickMsg.Text = "tối đa " .. CFG.QUICK_MAX .. " nút, tắt bớt trước"
-				task.delay(1.5, function() quickMsg.Text = QUICK_HINT end)
-				return
+	task.spawn(function()
+		local t = 0
+		while ST.alive and bgLayer.Parent do
+			local interval = ST.boostOn and (1 / CFG.BG_FPS_BOOST) or (1 / CFG.BG_FPS)
+			local dt = task.wait(interval)
+			if bgLayer.Visible then
+				t = t + dt
+				for _, r in ipairs(rootFrames) do
+					if r.frame.Parent then
+						r.frame.Rotation = r.baseRot + math.sin(t * 0.6 + r.phase) * 2.5
+					end
+				end
+				for _, lf in ipairs(leaves) do
+					if lf.frame.Parent then
+						lf.frame.BackgroundTransparency = 0.3 + math.abs(math.sin(t * 1.2 + lf.phase)) * 0.5
+					end
+				end
+				for _, p in ipairs(pollen) do
+					if p.frame.Parent then
+						local rise = (t * p.speed * 0.05) % 1
+						local y = p.by - rise
+						if y < -0.05 then y = y + 1.1 end
+						local x = p.bx + math.sin(t * p.speed + p.phase) * 0.025
+						p.frame.Position = UDim2.fromScale(x, y)
+						p.frame.BackgroundTransparency = 0.25 + math.abs(math.sin(t + p.phase)) * 0.5
+					end
+				end
+				glow.BackgroundTransparency = 0.84 + math.sin(t * 0.8) * 0.06
 			end
-			addPill(f)
+		end
+	end)
+
+	UI.expandedGroup = Instance.new("Frame")
+	UI.expandedGroup.Name = "Expanded"
+	UI.expandedGroup.Size = UDim2.fromScale(1, 1)
+	UI.expandedGroup.BackgroundTransparency = 1
+	UI.expandedGroup.Visible = false
+	UI.expandedGroup.ZIndex = 22
+	UI.expandedGroup.Parent = UI.island
+
+	mkLabel(UI.island, {
+		Text = "💎",
+		Font = Enum.Font.GothamBold,
+		TextSize = 24,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
+		ZIndex = 22,
+	})
+
+	mkLabel(UI.expandedGroup, {
+		Text = SCRIPT_NAME,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+		Position = UDim2.fromOffset(CFG.ICON_SIZE + 6, 0),
+		Size = UDim2.fromOffset(105, CFG.ICON_SIZE),
+		ZIndex = 24,
+	})
+
+	local tabMain = Instance.new("TextButton")
+	tabMain.Name = "TabMain"
+	tabMain.Position = UDim2.fromOffset(172, 14)
+	tabMain.Size = UDim2.fromOffset(72, 24)
+	tabMain.Font = Enum.Font.GothamBold
+	tabMain.TextSize = 12
+	tabMain.TextColor3 = Color3.fromRGB(255, 255, 255)
+	tabMain.Text = "Main"
+	tabMain.AutoButtonColor = false
+	tabMain.BorderSizePixel = 0
+	tabMain.Active = true
+	tabMain.ZIndex = 28
+	tabMain.Parent = UI.expandedGroup
+	Instance.new("UICorner", tabMain).CornerRadius = UDim.new(0, 8)
+
+	local tabQuick = Instance.new("TextButton")
+	tabQuick.Name = "TabQuick"
+	tabQuick.Position = UDim2.fromOffset(250, 14)
+	tabQuick.Size = UDim2.fromOffset(88, 24)
+	tabQuick.Font = Enum.Font.GothamBold
+	tabQuick.TextSize = 12
+	tabQuick.TextColor3 = Color3.fromRGB(255, 255, 255)
+	tabQuick.Text = "Quick Key"
+	tabQuick.AutoButtonColor = false
+	tabQuick.BorderSizePixel = 0
+	tabQuick.Active = true
+	tabQuick.ZIndex = 28
+	tabQuick.Parent = UI.expandedGroup
+	Instance.new("UICorner", tabQuick).CornerRadius = UDim.new(0, 8)
+
+	UI.statsLbl = mkLabel(UI.expandedGroup, {
+		Text = "FPS -- · PING --",
+		TextSize = 10,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = Color3.fromRGB(170, 170, 178),
+		Position = UDim2.fromOffset(342, 6),
+		Size = UDim2.new(1, -376, 0, 14),
+		ZIndex = 24,
+	})
+	UI.posLbl = mkLabel(UI.expandedGroup, {
+		Text = "POS --",
+		TextSize = 10,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = Color3.fromRGB(170, 170, 178),
+		Position = UDim2.fromOffset(342, 22),
+		Size = UDim2.new(1, -376, 0, 14),
+		ZIndex = 24,
+	})
+
+	local topDivider = Instance.new("Frame")
+	topDivider.Position = UDim2.fromOffset(12, 54)
+	topDivider.Size = UDim2.new(1, -24, 0, 1)
+	topDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topDivider.BackgroundTransparency = 0.85
+	topDivider.BorderSizePixel = 0
+	topDivider.ZIndex = 23
+	topDivider.Parent = UI.expandedGroup
+
+	local mainBody = Instance.new("Frame")
+	mainBody.Position = UDim2.fromOffset(0, 58)
+	mainBody.Size = UDim2.new(1, 0, 1, -58)
+	mainBody.BackgroundTransparency = 1
+	mainBody.ZIndex = 24
+	mainBody.Parent = UI.expandedGroup
+
+	local leftPane = Instance.new("ScrollingFrame")
+	leftPane.Position = UDim2.fromOffset(10, 0)
+	leftPane.Size = UDim2.fromOffset(214, 186)
+	leftPane.BackgroundTransparency = 1
+	leftPane.BorderSizePixel = 0
+	leftPane.ScrollBarThickness = 3
+	leftPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
+	leftPane.ScrollingDirection = Enum.ScrollingDirection.Y
+	leftPane.CanvasSize = UDim2.new(0, 0, 0, 190)
+	leftPane.ZIndex = 25
+	leftPane.Parent = mainBody
+
+	mkLabel(leftPane, {Text = "chạm ưu tiên · ▲▼ thứ tự", TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
+
+	local midDivider = Instance.new("Frame")
+	midDivider.Position = UDim2.fromOffset(229, 2)
+	midDivider.Size = UDim2.fromOffset(1, 182)
+	midDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	midDivider.BackgroundTransparency = 0.85
+	midDivider.BorderSizePixel = 0
+	midDivider.ZIndex = 24
+	midDivider.Parent = mainBody
+
+	local rightPane = Instance.new("ScrollingFrame")
+	rightPane.Position = UDim2.fromOffset(236, 0)
+	rightPane.Size = UDim2.fromOffset(234, 186)
+	rightPane.BackgroundTransparency = 1
+	rightPane.BorderSizePixel = 0
+	rightPane.ScrollBarThickness = 3
+	rightPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
+	rightPane.ScrollingDirection = Enum.ScrollingDirection.Y
+	rightPane.CanvasSize = UDim2.new(0, 0, 0, 450)
+	rightPane.ZIndex = 25
+	rightPane.Parent = mainBody
+
+	local function mkArrow(parent, text, posX)
+		local b = Instance.new("TextButton")
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, posX, 0, 1)
+		b.Size = UDim2.fromOffset(17, 17)
+		b.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 9
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.Text = text
+		b.AutoButtonColor = false
+		b.BorderSizePixel = 0
+		b.ZIndex = 26
+		b.Parent = parent
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+		return b
+	end
+
+	for i, ore in ipairs(ORES) do
+		local row = Instance.new("TextButton")
+		row.Position = UDim2.fromOffset(0, 16 + (i - 1) * 23)
+		row.Size = UDim2.new(1, -6, 0, 20)
+		row.BackgroundColor3 = ore.color
+		row.BackgroundTransparency = 1
+		row.AutoButtonColor = false
+		row.Text = ""
+		row.ZIndex = 25
+		row.Parent = leftPane
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
+
+		local dot = Instance.new("Frame")
+		dot.Size = UDim2.fromOffset(8, 8)
+		dot.Position = UDim2.fromOffset(6, 6)
+		dot.BackgroundColor3 = ore.color
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 26
+		dot.Parent = row
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+		local nameLbl = mkLabel(row, {Text = ore.label, TextSize = 11, Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -76, 1, 0), ZIndex = 26})
+		local countLbl = mkLabel(row, {Text = "0", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -40, 0, 0), Size = UDim2.fromOffset(22, 20), ZIndex = 26})
+		local upBtn = mkArrow(row, "▲", -20)
+		local downBtn = mkArrow(row, "▼", -2)
+
+		rows[ore.key] = {
+			refresh = function()
+				local rank = oreRank(ore.key)
+				local sel = priority[ore.key] == true
+				nameLbl.Text = rank .. ". " .. (sel and "★ " or "") .. ore.label
+				row.BackgroundTransparency = sel and 0.75 or 1
+				countLbl.Text = tostring(knownCount[ore.key] or 0)
+				row.Position = UDim2.fromOffset(0, 16 + (rank - 1) * 23)
+			end,
+		}
+
+		upBtn.Activated:Connect(function()
+			local idx = oreRank(ore.key)
+			if idx > 1 then oreOrder[idx], oreOrder[idx - 1] = oreOrder[idx - 1], oreOrder[idx] end
+			for _, r in pairs(rows) do r.refresh() end
+			saveConfig()
+		end)
+
+		downBtn.Activated:Connect(function()
+			local idx = oreRank(ore.key)
+			if idx < #oreOrder then oreOrder[idx], oreOrder[idx + 1] = oreOrder[idx + 1], oreOrder[idx] end
+			for _, r in pairs(rows) do r.refresh() end
+			saveConfig()
+		end)
+
+		row.Activated:Connect(function()
+			priority[ore.key] = not priority[ore.key] and true or nil
+			rows[ore.key].refresh()
+			syncTracked()
+			saveConfig()
+		end)
+	end
+
+	local function makeToggle(parent, y, text, initial, onChange, compact)
+		local state = initial
+		local rowH = compact and 26 or 30
+		mkLabel(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, y), Size = UDim2.new(0.62, 0, 0, rowH), ZIndex = 25})
+
+		local btn = Instance.new("TextButton")
+		btn.AnchorPoint = Vector2.new(1, 0)
+		btn.Position = UDim2.new(1, -8, 0, y + (compact and 1 or 2))
+		btn.Size = UDim2.fromOffset(50, 24)
+		btn.Text = ""
+		btn.AutoButtonColor = false
+		btn.BorderSizePixel = 0
+		btn.BackgroundColor3 = CFG.OFF_COLOR
+		btn.ZIndex = 25
+		btn.Parent = parent
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+		local bg = Instance.new("UIGradient")
+		bg.Rotation = 90
+		bg.Parent = btn
+		rainbowStroke(btn, 1.5, 0.2)
+
+		local knob = Instance.new("Frame")
+		knob.AnchorPoint = Vector2.new(0.5, 0.5)
+		knob.Size = UDim2.fromOffset(18, 18)
+		knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		knob.BorderSizePixel = 0
+		knob.ZIndex = 26
+		knob.Parent = btn
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+		local function render(animate)
+			local color = state and CFG.ON_COLOR or CFG.OFF_COLOR
+			local pos = UDim2.fromOffset(state and 37 or 13, 12)
+			bg.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.25), color:Lerp(Color3.new(0, 0, 0), 0.25))
+			if animate then
+				tween(btn, TWEEN.SMOOTH, {BackgroundColor3 = color})
+				tween(knob, TWEEN.BOUNCE, {Position = pos})
+			else
+				btn.BackgroundColor3 = color
+				knob.Position = pos
+			end
+		end
+
+		local api = {}
+		function api.get() return state end
+		function api.set(v, silent)
+			state = v
+			render(not silent)
+			if not silent and onChange then onChange(v) end
+		end
+		btn.Activated:Connect(function() api.set(not state) end)
+		render(false)
+		return api
+	end
+
+	UI.espToggle = makeToggle(rightPane, 2, "ESP ore", false, function(on)
+		if on then startESP() else stopESP() end
+		saveConfig()
+	end, true)
+
+	UI.autoToggle = makeToggle(rightPane, 30, "Auto pickaxe", ST.autoEquipOn, function(on)
+		ST.autoEquipOn = on
+		saveConfig()
+	end, true)
+
+	UI.walkToggle = makeToggle(rightPane, 58, "Auto farm ore", false, function(on)
+		ST.walkOn = on
+		if on then
+			if not ST.waitPos then
+				local root = getRoot()
+				if root then setWaitPos(root.Position) end
+			end
 		else
-			removePill(f.id)
+			stopWalking()
 		end
 		saveConfig()
 	end, true)
-end
 
--- ===== chuyển tab có animation =====
-local tabBusy = false
-local baseState = {}
+	UI.stealToggle = makeToggle(rightPane, 86, "Auto steal", false, function(on)
+		setStealEnabled(on)
+	end, true)
 
-local function captureBase(root)
-	if baseState[root] then return end
-	local list = {}
-	for _, d in ipairs(root:GetDescendants()) do
-		local rec = {obj = d}
-		if d:IsA("TextLabel") or d:IsA("TextButton") then
-			rec.text = d.TextTransparency
-			rec.bg = d.BackgroundTransparency
-		elseif d:IsA("Frame") or d:IsA("ImageLabel") then
-			rec.bg = d.BackgroundTransparency
-		elseif d:IsA("UIStroke") then
-			rec.stroke = d.Transparency
-		end
-		table.insert(list, rec)
-	end
-	baseState[root] = {pos = root.Position, items = list}
-end
+	UI.afkToggle = makeToggle(leftPane, 138, "Anti AFK", antiAfkOn, function(on)
+		antiAfkOn = on
+		saveConfig()
+	end, true)
 
-local function restoreBase(root)
-	local b = baseState[root]
-	if not b then return end
-	root.Position = b.pos
-	for _, rec in ipairs(b.items) do
-		local d = rec.obj
-		if d and d.Parent then
-			if rec.text ~= nil then d.TextTransparency = rec.text end
-			if rec.bg ~= nil then d.BackgroundTransparency = rec.bg end
-			if rec.stroke ~= nil then d.Transparency = rec.stroke end
-		end
-	end
-end
+	UI.reconToggle = makeToggle(leftPane, 164, "Auto reconnect", reconnectOn, function(on)
+		reconnectOn = on
+		saveConfig()
+	end, true)
 
-local function fadeTree(root, alpha)
-	local b = baseState[root]
-	if not b then return end
-	for _, rec in ipairs(b.items) do
-		local d = rec.obj
-		if d and d.Parent then
-			if rec.text ~= nil then
-				tween(d, TWEEN.SMOOTH, {TextTransparency = rec.text + (1 - rec.text) * alpha})
-			end
-			if rec.bg ~= nil then
-				tween(d, TWEEN.SMOOTH, {BackgroundTransparency = rec.bg + (1 - rec.bg) * alpha})
-			end
-			if rec.stroke ~= nil then
-				tween(d, TWEEN.SMOOTH, {Transparency = rec.stroke + (1 - rec.stroke) * alpha})
-			end
-		end
-	end
-end
-
-captureBase(mainBody)
-captureBase(quickScroller)
-
-local function tabColor(isOn)
-	return isOn and Color3.fromRGB(60, 60, 80) or Color3.fromRGB(28, 28, 36)
-end
-
-local function selectTab(name)
-	if tabBusy then return end
-	local isMain = name == "main"
-	local fromBody = mainBody.Visible and mainBody or quickScroller
-	local toBody = isMain and mainBody or quickScroller
-
-	tween(tabMain, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(isMain)})
-	tween(tabQuick, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(not isMain)})
-
-	if fromBody == toBody then return end
-	tabBusy = true
-
-	local base = baseState[fromBody].pos
-	tween(fromBody, TWEEN.FAST, {Position = base + UDim2.fromOffset(-40, 0)})
-	fadeTree(fromBody, 1)
-
-	task.delay(0.18, function()
-		fromBody.Visible = false
-		restoreBase(fromBody)
-
-		toBody.Visible = true
-		local target = baseState[toBody].pos
-		toBody.Position = target + UDim2.fromOffset(40, 0)
-		fadeTree(toBody, 1)
-		task.wait()
-		restoreBase(toBody)
-		toBody.Position = target + UDim2.fromOffset(40, 0)
-		fadeTree(toBody, 1)
-		task.wait()
-		fadeTree(toBody, 0)
-		tween(toBody, TWEEN.SMOOTH, {Position = target})
-
-		task.delay(0.28, function()
-			restoreBase(toBody)
-			tabBusy = false
-		end)
-	end)
-end
-tabMain.Activated:Connect(function() selectTab("main") end)
-tabQuick.Activated:Connect(function() selectTab("quick") end)
-mainBody.Visible = true
-quickScroller.Visible = false
-
--- ===== thông báo =====
-UI.notif = Instance.new("Frame")
-UI.notif.Size = UDim2.fromOffset(CFG.NOTIF_WIDTH, 26)
-UI.notif.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-UI.notif.BackgroundTransparency = 0.1
-UI.notif.BorderSizePixel = 0
-UI.notif.Visible = false
-UI.notif.ZIndex = 30
-UI.notif.Parent = UI.gui
-Instance.new("UICorner", UI.notif).CornerRadius = UDim.new(0, 13)
-rainbowStroke(UI.notif, 2, 0)
-
-UI.notifLbl = Instance.new("TextLabel")
-UI.notifLbl.Size = UDim2.fromScale(1, 1)
-UI.notifLbl.BackgroundTransparency = 1
-UI.notifLbl.Font = Enum.Font.GothamBold
-UI.notifLbl.TextSize = 12
-UI.notifLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-UI.notifLbl.RichText = true
-UI.notifLbl.Text = ""
-UI.notifLbl.ZIndex = 31
-UI.notifLbl.Parent = UI.notif
-
-local function placeNotif()
-	local vp = getViewport()
-	local x, y = currentPos()
-	UI.notif.Position = UDim2.fromOffset(
-		math.clamp(x + ST.curSize.X / 2 - CFG.NOTIF_WIDTH / 2, 0, math.max(0, vp.X - CFG.NOTIF_WIDTH)),
-		math.min(y + ST.curSize.Y + 6, vp.Y - 30)
-	)
-end
-
-local noticeToken = 0
-UI.showNotice = function(richText)
-	UI.notifLbl.Text = richText
-	placeNotif()
-	UI.notif.Visible = true
-	noticeToken = noticeToken + 1
-	local my = noticeToken
-	task.delay(CFG.NOTIF_DURATION, function()
-		if my == noticeToken then UI.notif.Visible = false end
-	end)
-end
-
-UI.notifyStatus = function(msg, col)
-	UI.showNotice(string.format('<font color="%s">%s</font>', toHex(col or Color3.fromRGB(255, 255, 255)), msg))
-end
-
--- ===== mở/đóng và kéo =====
-local header = Instance.new("TextButton")
-header.Name = "HeaderDrag"
-header.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
-header.BackgroundTransparency = 1
-header.Text = ""
-header.AutoButtonColor = false
-header.Active = true
-header.ZIndex = 21
-header.Parent = UI.island
-
-local function setExpanded(v)
-	ST.expanded = v
-	ST.curSize = v and CFG.EXPANDED_VEC or Vector2.new(CFG.ICON_SIZE, CFG.ICON_SIZE)
-	clampSquare()
-	local x, y = currentPos()
-	tween(UI.island, TWEEN.BOUNCE, {Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y), Position = UDim2.fromOffset(x, y)})
-	UI.expandedGroup.Visible = v
-	bgLayer.Visible = v
-	header.Size = v and UDim2.fromOffset(CFG.EXPANDED_VEC.X, 54) or UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
-	placeNotif()
-end
-
-local dragging, moved, dragStart, startX, startY, dragWasExpanded = false, false, Vector2.new(0, 0), 0, 0, false
-local function isPointer(t) return t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch end
-
-table.insert(conns, header.InputBegan:Connect(function(input)
-	if isPointer(input.UserInputType) then
-		dragging, moved, dragWasExpanded = true, false, ST.expanded
-		dragStart = Vector2.new(input.Position.X, input.Position.Y)
-		startX, startY = ST.squareX, ST.squareY
-	end
-end))
-
-table.insert(conns, S.UIS.InputChanged:Connect(function(input)
-	if not dragging then return end
-	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-		local dx, dy = input.Position.X - dragStart.X, input.Position.Y - dragStart.Y
-		if not moved and math.sqrt(dx * dx + dy * dy) > CFG.DRAG_THRESHOLD then moved = true end
-		if moved and not dragWasExpanded then
-			ST.squareX, ST.squareY = startX + dx, startY + dy
-			clampSquare()
-			UI.island.Position = UDim2.fromOffset(ST.squareX, ST.squareY)
-			placeNotif()
-			placeQuickBar()
-		end
-	end
-end))
-
-table.insert(conns, S.UIS.InputEnded:Connect(function(input)
-	if dragging and isPointer(input.UserInputType) then
-		dragging = false
-		if not moved then
-			setExpanded(not dragWasExpanded)
-		end
-	end
-end))
-
--- ===== loading: thu về đúng vị trí island rồi biến mất =====
-local loadFrame = Instance.new("Frame")
-loadFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-loadFrame.Position = UDim2.fromScale(0.5, 0.5)
-loadFrame.Size = UDim2.fromOffset(224, 76)
-loadFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-loadFrame.BackgroundTransparency = 0.05
-loadFrame.BorderSizePixel = 0
-loadFrame.ZIndex = 50
-loadFrame.ClipsDescendants = true
-loadFrame.Parent = UI.gui
-local loadCorner = Instance.new("UICorner", loadFrame)
-loadCorner.CornerRadius = UDim.new(0, 16)
-local loadStroke = rainbowStroke(loadFrame, 2, 0)
-
-local loadTitle = mkLabel(loadFrame, {Text = "💎 " .. SCRIPT_NAME, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 20), ZIndex = 51})
-local loadSub = mkLabel(loadFrame, {Text = "đang khởi tạo...", TextSize = 11, TextColor3 = Color3.fromRGB(175, 175, 190), TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 30), Size = UDim2.new(1, -20, 0, 14), ZIndex = 51})
-
-local barBg = Instance.new("Frame")
-barBg.Position = UDim2.fromOffset(16, 52)
-barBg.Size = UDim2.new(1, -32, 0, 8)
-barBg.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-barBg.BorderSizePixel = 0
-barBg.ZIndex = 51
-barBg.Parent = loadFrame
-Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
-
-local barFill = Instance.new("Frame")
-barFill.Size = UDim2.new(0, 0, 1, 0)
-barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-barFill.BorderSizePixel = 0
-barFill.ZIndex = 52
-barFill.Parent = barBg
-Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
-rainbowFill(barFill)
-
-local function collapseLoadingIntoIsland()
-	local ix, iy = currentPos()
-	local target = UDim2.fromOffset(ix + CFG.ICON_SIZE / 2, iy + CFG.ICON_SIZE / 2)
-	local tw1 = tween(loadFrame, TWEEN.COLLAPSE, {
-		Position = target,
-		Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
-		BackgroundTransparency = 0,
+	UI.stealPosLbl = mkLabel(rightPane, {
+		Text = string.format("về: X %d · Y %d · Z %d",
+			math.floor(ST.stealReturnPos.X + 0.5), math.floor(ST.stealReturnPos.Y + 0.5), math.floor(ST.stealReturnPos.Z + 0.5)),
+		TextSize = 10,
+		TextColor3 = Color3.fromRGB(150, 150, 160),
+		Position = UDim2.fromOffset(6, 114),
+		Size = UDim2.new(1, -14, 0, 12),
+		ZIndex = 25,
 	})
-	tween(loadCorner, TWEEN.COLLAPSE, {CornerRadius = UDim.new(0, 14)})
-	tween(loadTitle, TWEEN.FAST, {TextTransparency = 1})
-	tween(loadSub, TWEEN.FAST, {TextTransparency = 1})
-	tween(barBg, TWEEN.FAST, {BackgroundTransparency = 1})
-	tween(barFill, TWEEN.FAST, {BackgroundTransparency = 1})
-	tween(loadStroke, TWEEN.FAST, {Transparency = 1})
-	if tw1 then
-		tw1.Completed:Connect(function()
-			pcall(function() loadFrame:Destroy() end)
+
+	local WAIT_Y = 130
+	mkLabel(rightPane, {Text = "Chỗ đợi quặng", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, WAIT_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
+	local waitBtn = Instance.new("TextButton")
+	waitBtn.AnchorPoint = Vector2.new(1, 0)
+	waitBtn.Position = UDim2.new(1, -8, 0, WAIT_Y)
+	waitBtn.Size = UDim2.fromOffset(68, 24)
+	waitBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+	waitBtn.Font = Enum.Font.GothamBold
+	waitBtn.TextSize = 11
+	waitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	waitBtn.Text = "Đặt đây"
+	waitBtn.AutoButtonColor = false
+	waitBtn.BorderSizePixel = 0
+	waitBtn.ZIndex = 25
+	waitBtn.Parent = rightPane
+	Instance.new("UICorner", waitBtn).CornerRadius = UDim.new(0, 7)
+
+	UI.waitLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, WAIT_Y + 24), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
+
+	setWaitPos = function(v)
+		ST.waitPos = v
+		UI.waitLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
+		saveConfig()
+	end
+
+	waitBtn.Activated:Connect(function()
+		local root = getRoot()
+		if root then setWaitPos(root.Position) end
+	end)
+	setWaitPos(ST.waitPos)
+
+	local HOP_Y = 170
+	mkLabel(rightPane, {Text = "Hop Server", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, HOP_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
+	local hopBtn = Instance.new("TextButton")
+	hopBtn.AnchorPoint = Vector2.new(1, 0)
+	hopBtn.Position = UDim2.new(1, -8, 0, HOP_Y)
+	hopBtn.Size = UDim2.fromOffset(68, 24)
+	hopBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+	hopBtn.Font = Enum.Font.GothamBold
+	hopBtn.TextSize = 11
+	hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hopBtn.Text = "Hop ngay"
+	hopBtn.AutoButtonColor = false
+	hopBtn.BorderSizePixel = 0
+	hopBtn.ZIndex = 25
+	hopBtn.Parent = rightPane
+	Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 7)
+	rainbowStroke(hopBtn, 1.5, 0.2)
+	hopBtn.Activated:Connect(hopServer)
+
+	local SIZE_Y = 200
+	local DIST_Y = 230
+
+	local function mkStepBtn(y, text, xOff)
+		local b = Instance.new("TextButton")
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, xOff, 0, y)
+		b.Size = UDim2.fromOffset(24, 24)
+		b.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 15
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.Text = text
+		b.AutoButtonColor = false
+		b.BorderSizePixel = 0
+		b.ZIndex = 25
+		b.Parent = rightPane
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+		return b
+	end
+
+	local function applyTagScale()
+		for _, e in pairs(tracked) do
+			e.bb.Size = UDim2.fromOffset(CFG.TAG_WIDTH * ST.espScale, 22 * ST.espScale)
+			e.lbl.TextSize = math.max(6, math.floor(13 * ST.espScale + 0.5))
+		end
+	end
+
+	mkLabel(rightPane, {Text = "Kích thước ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, SIZE_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
+	local sizeMinus = mkStepBtn(SIZE_Y, "-", -76)
+	local sizePlus = mkStepBtn(SIZE_Y, "+", -8)
+	UI.sizeValLbl = mkLabel(rightPane, {Text = string.format("%.1fx", ST.espScale), Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, SIZE_Y), Size = UDim2.fromOffset(28, 24), ZIndex = 25})
+	sizeMinus.Activated:Connect(function()
+		ST.espScale = math.clamp(math.floor((ST.espScale - CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
+		UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
+		applyTagScale()
+		saveConfig()
+	end)
+	sizePlus.Activated:Connect(function()
+		ST.espScale = math.clamp(math.floor((ST.espScale + CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
+		UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
+		applyTagScale()
+		saveConfig()
+	end)
+
+	mkLabel(rightPane, {Text = "Khoảng cách ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, DIST_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
+	local distMinus = mkStepBtn(DIST_Y, "-", -76)
+	local distPlus = mkStepBtn(DIST_Y, "+", -8)
+	UI.distValLbl = mkLabel(rightPane, {Text = ST.maxDist .. "m", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, DIST_Y), Size = UDim2.fromOffset(32, 24), ZIndex = 25})
+	distMinus.Activated:Connect(function()
+		ST.maxDist = math.clamp(ST.maxDist - CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
+		UI.distValLbl.Text = ST.maxDist .. "m"
+		saveConfig()
+	end)
+	distPlus.Activated:Connect(function()
+		ST.maxDist = math.clamp(ST.maxDist + CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
+		UI.distValLbl.Text = ST.maxDist .. "m"
+		saveConfig()
+	end)
+
+	UI.statusLbl = mkLabel(rightPane, {Text = "tắt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 260), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
+	UI.biomeLbl = mkLabel(rightPane, {Text = "biome: đang dò...", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 275), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
+
+	UI.swingToggle = makeToggle(rightPane, 294, "Auto swing", ST.swingOn, function(on)
+		ST.swingOn = on
+		saveConfig()
+	end, true)
+
+	UI.b10Toggle = makeToggle(rightPane, 322, "Auto biome 10", ST.b10On, function(on)
+		ST.b10On = on
+		if not on then cancelBiome10() end
+		if on and not ST.b10SpawnPos and UI.notifyStatus then
+			UI.notifyStatus("auto biome 10: hãy đặt điểm hồi sinh trước", Color3.fromRGB(255, 195, 70))
+		end
+		saveConfig()
+	end, true)
+
+	mkLabel(rightPane, {Text = "Điểm hồi sinh", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, 350), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
+	local spawnBtn = Instance.new("TextButton")
+	spawnBtn.AnchorPoint = Vector2.new(1, 0)
+	spawnBtn.Position = UDim2.new(1, -8, 0, 350)
+	spawnBtn.Size = UDim2.fromOffset(68, 24)
+	spawnBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+	spawnBtn.Font = Enum.Font.GothamBold
+	spawnBtn.TextSize = 11
+	spawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	spawnBtn.Text = "Đặt đây"
+	spawnBtn.AutoButtonColor = false
+	spawnBtn.BorderSizePixel = 0
+	spawnBtn.ZIndex = 25
+	spawnBtn.Parent = rightPane
+	Instance.new("UICorner", spawnBtn).CornerRadius = UDim.new(0, 7)
+
+	UI.spawnLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 374), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
+	mkLabel(rightPane, {
+		Text = string.format("vùng 666m quanh điểm · waypoint: X %d · Y %d · Z %d",
+			math.floor(CFG.B10_WAYPOINT.X + 0.5), math.floor(CFG.B10_WAYPOINT.Y + 0.5), math.floor(CFG.B10_WAYPOINT.Z + 0.5)),
+		TextSize = 10,
+		TextColor3 = Color3.fromRGB(150, 150, 160),
+		Position = UDim2.fromOffset(6, 390),
+		Size = UDim2.new(1, -14, 0, 12),
+		ZIndex = 25,
+	})
+
+	setB10Spawn = function(v)
+		ST.b10SpawnPos = v
+		ST.b10Inside = false
+		UI.spawnLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
+		saveConfig()
+	end
+
+	spawnBtn.Activated:Connect(function()
+		local root = getRoot()
+		if root then setB10Spawn(root.Position) end
+	end)
+	setB10Spawn(ST.b10SpawnPos)
+
+	UI.boostToggle = makeToggle(rightPane, 414, "FPS booster", false, function(on)
+		UI.setBoost(on)
+	end, true)
+
+	-- ===== Quick Key =====
+	local FUNCS = {
+		{id = "esp", label = "ESP ore", order = 1, get = function() return ST.espOn end, set = function(v) UI.espToggle.set(v) end},
+		{id = "auto", label = "Auto pickaxe", order = 2, get = function() return ST.autoEquipOn end, set = function(v) UI.autoToggle.set(v) end},
+		{id = "walk", label = "Auto farm ore", order = 3, get = function() return ST.walkOn end, set = function(v) UI.walkToggle.set(v) end},
+		{id = "steal", label = "Auto steal", order = 4, get = function() return ST.stealOn end, set = function(v) UI.stealToggle.set(v) end},
+		{id = "swing", label = "Auto swing", order = 5, get = function() return ST.swingOn end, set = function(v) UI.swingToggle.set(v) end},
+		{id = "b10", label = "Auto biome 10", order = 6, get = function() return ST.b10On end, set = function(v) UI.b10Toggle.set(v) end},
+		{id = "boost", label = "FPS booster", order = 7, get = function() return ST.boostOn end, set = function(v) UI.boostToggle.set(v) end},
+		{id = "hop", label = "Hop Server", order = 8, action = hopServer},
+	}
+	for _, f in ipairs(FUNCS) do FUNC_BY_ID[f.id] = f end
+
+	local function pinnedCount()
+		local n = 0
+		for _, p in pairs(pills) do if p then n = n + 1 end end
+		return n
+	end
+
+	local function refreshQuickBarVis()
+		if not UI.quickBar then return end
+		local count = pinnedCount()
+		UI.quickBar.Visible = ST.uiReady and (count > 0)
+		if count > 0 then
+			UI.quickBar.Size = UDim2.fromOffset(174, count * 50 - 8)
+		end
+	end
+
+	UI.quickBar = Instance.new("Frame")
+	UI.quickBar.Name = "SysOreQuickBar"
+	UI.quickBar.BackgroundTransparency = 1
+	UI.quickBar.Size = UDim2.fromOffset(174, 42)
+	UI.quickBar.Visible = false
+	UI.quickBar.ZIndex = 35
+	UI.quickBar.Parent = UI.gui
+
+	local quickLayout = Instance.new("UIListLayout")
+	quickLayout.Padding = UDim.new(0, 8)
+	quickLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	quickLayout.Parent = UI.quickBar
+
+	local function placeQuickBar()
+		local vp = getViewport()
+		UI.quickBar.Position = UDim2.fromOffset(10, math.floor(vp.Y * 0.32))
+	end
+	placeQuickBar()
+
+	local function addPill(f)
+		if pills[f.id] then refreshQuickBarVis() return end
+		local wrap = Instance.new("Frame")
+		wrap.Name = "SysOrePill"
+		wrap.Size = UDim2.fromOffset(174, 42)
+		wrap.BackgroundTransparency = 1
+		wrap.LayoutOrder = f.order
+		wrap.ZIndex = 35
+		wrap.Parent = UI.quickBar
+
+		local ring = Instance.new("Frame")
+		ring.Size = UDim2.fromScale(1, 1)
+		ring.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		ring.BorderSizePixel = 0
+		ring.ZIndex = 36
+		ring.Parent = wrap
+		Instance.new("UICorner", ring).CornerRadius = UDim.new(0, 21)
+		rainbowFill(ring)
+
+		local btn = Instance.new("TextButton")
+		btn.Position = UDim2.fromOffset(2, 2)
+		btn.Size = UDim2.new(1, -4, 1, -4)
+		btn.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = ""
+		btn.ZIndex = 37
+		btn.Parent = wrap
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 19)
+
+		local bg = Instance.new("UIGradient")
+		bg.Rotation = 90
+		bg.Color = ColorSequence.new(Color3.fromRGB(26, 26, 34), Color3.fromRGB(8, 8, 12))
+		bg.Parent = btn
+
+		mkLabel(btn, {Text = f.label, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -52, 1, 0), ZIndex = 38})
+
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(1, 0.5)
+		dot.Position = UDim2.new(1, -12, 0.5, 0)
+		dot.Size = UDim2.fromOffset(12, 12)
+		dot.BackgroundColor3 = CFG.OFF_COLOR
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 38
+		dot.Parent = btn
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+		local dotStroke = rainbowStroke(dot, 1.5, 1)
+
+		pills[f.id] = {wrap = wrap, dot = dot, bg = bg, dotStroke = dotStroke}
+		refreshQuickBarVis()
+
+		btn.Activated:Connect(function()
+			if f.action then f.action() elseif f.set and f.get then f.set(not f.get()) end
 		end)
-	else
-		task.delay(0.5, function() pcall(function() loadFrame:Destroy() end) end)
-	end
-end
-
-for _, id in ipairs(wantPins) do
-	if quickToggles[id] and pinnedCount() < CFG.QUICK_MAX then quickToggles[id].set(true) end
-end
-if wantEsp then UI.espToggle.set(true) end
-if wantWalk then UI.walkToggle.set(true) end
-if wantSteal then UI.stealToggle.set(true) end
-ST.restoring = false
-saveConfig()
-
-local function refreshUI()
-	if not ST.uiReady then return end
-	ST.ping = getPing()
-	UI.statsLbl.Text = string.format("FPS %d · PING %s", math.floor(ST.fps + 0.5), ST.ping and (ST.ping .. "ms") or "--")
-
-	local root = getRoot()
-	if root then
-		local p = root.Position
-		UI.posLbl.Text = string.format("X %d · Y %d · Z %d", math.floor(p.X + 0.5), math.floor(p.Y + 0.5), math.floor(p.Z + 0.5))
-	else
-		UI.posLbl.Text = "POS --"
 	end
 
-	local walkText = ""
-	if ST.dropRec.active then
-		walkText = "  ·  đi nhặt trứng rơi"
-	elseif ST.returningSteal then
-		walkText = "  ·  về điểm steal"
-	elseif ST.b10Phase == "toWaypoint" then
-		walkText = "  ·  biome 10: chạy tới điểm"
-	elseif ST.walkOn then
-		walkText = ST.walkTarget and "  ·  đang đi" or "  ·  chờ quặng"
+	local function removePill(id)
+		local p = pills[id]
+		if p then
+			pcall(function() p.wrap:Destroy() end)
+			pills[id] = nil
+		end
+		refreshQuickBarVis()
 	end
-	UI.statusLbl.Text = ST.statusText .. "  ·  " .. ST.knownTotal .. " quặng · " .. ST.trackedCount .. " highlight" .. walkText
-	UI.biomeLbl.Text = ST.biomeCF and ("biome: " .. tostring(ST.biomeName)) or ("biome: chưa thấy '" .. CFG.BIOME_KEYWORD .. "' — không quét")
 
-	for _, r in pairs(rows) do r.refresh() end
-	syncTracked()
-	syncStealLine()
-	refreshQuickBarVis()
+	local quickScroller = Instance.new("ScrollingFrame")
+	quickScroller.Position = UDim2.fromOffset(14, 62)
+	quickScroller.Size = UDim2.new(1, -28, 1, -68)
+	quickScroller.BackgroundTransparency = 1
+	quickScroller.BorderSizePixel = 0
+	quickScroller.ScrollBarThickness = 3
+	quickScroller.CanvasSize = UDim2.new(0, 0, 0, 260)
+	quickScroller.Visible = false
+	quickScroller.ZIndex = 25
+	quickScroller.Parent = UI.expandedGroup
 
-	for id, p in pairs(pills) do
-		local fn = FUNC_BY_ID[id]
-		if fn then
-			local active = fn.action and ST.hopping or (fn.get and fn.get()) or false
-			p.dot.BackgroundColor3 = active and CFG.ON_COLOR or CFG.OFF_COLOR
-			p.dotStroke.Transparency = active and 0 or 1
-			local base = active and Color3.fromRGB(14, 40, 28) or Color3.fromRGB(26, 26, 34)
-			p.bg.Color = ColorSequence.new(base, Color3.fromRGB(8, 8, 12))
+	local QUICK_HINT = "bật tối đa " .. CFG.QUICK_MAX .. " nút để hiện ra ngoài"
+	local quickMsg = mkLabel(quickScroller, {Text = QUICK_HINT, TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
+
+	local quickToggles = {}
+	for i, f in ipairs(FUNCS) do
+		if f.get then
+			local col = (i - 1) % 2
+			local rowIdx = math.floor((i - 1) / 2)
+			local cell = Instance.new("Frame")
+			cell.Position = UDim2.fromOffset(col * 226, 20 + rowIdx * 36)
+			cell.Size = UDim2.fromOffset(218, 30)
+			cell.BackgroundTransparency = 1
+			cell.ZIndex = 25
+			cell.Parent = quickScroller
+
+			quickToggles[f.id] = makeToggle(cell, 0, f.label, false, function(on)
+				if on then
+					if pinnedCount() >= CFG.QUICK_MAX then
+						quickToggles[f.id].set(false, true)
+						quickMsg.Text = "tối đa " .. CFG.QUICK_MAX .. " nút, tắt bớt trước"
+						task.delay(1.5, function() quickMsg.Text = QUICK_HINT end)
+						return
+					end
+					addPill(f)
+				else
+					removePill(f.id)
+				end
+				saveConfig()
+			end, true)
 		end
 	end
 
-	local now = os.clock()
-	for _, e in pairs(tracked) do
-		local d = distanceTo(e.part)
-		local inR = (d == nil or d <= ST.maxDist)
-		if e.inRange ~= inR then
-			e.inRange = inR
-			if e.hl then e.hl.Enabled = inR end
-			if e.bb then e.bb.Enabled = inR end
+	-- ===== chuyển tab có animation =====
+	local tabBusy = false
+	local baseState = {}
+
+	local function captureBase(root)
+		if baseState[root] then return end
+		local list = {}
+		for _, d in ipairs(root:GetDescendants()) do
+			local rec = {obj = d}
+			if d:IsA("TextLabel") or d:IsA("TextButton") then
+				rec.text = d.TextTransparency
+				rec.bg = d.BackgroundTransparency
+			elseif d:IsA("Frame") or d:IsA("ImageLabel") then
+				rec.bg = d.BackgroundTransparency
+			elseif d:IsA("UIStroke") then
+				rec.stroke = d.Transparency
+			end
+			table.insert(list, rec)
 		end
+		baseState[root] = {pos = root.Position, items = list}
+	end
 
-		ensureLine(e)
-
-		if now - (e.hpAt or 0) >= CFG.HP_REFRESH then
-			e.hpAt = now
-			local cur, mx = readOreHp(e.target)
-			e.hpText = formatHp(cur, mx)
+	local function restoreBase(root)
+		local b = baseState[root]
+		if not b then return end
+		root.Position = b.pos
+		for _, rec in ipairs(b.items) do
+			local d = rec.obj
+			if d and d.Parent then
+				if rec.text ~= nil then d.TextTransparency = rec.text end
+				if rec.bg ~= nil then d.BackgroundTransparency = rec.bg end
+				if rec.stroke ~= nil then d.Transparency = rec.stroke end
+			end
 		end
+	end
 
-		e.lbl.Text = e.ore.label .. "  " .. (e.hpText or "HP ?") .. (d and ("  " .. math.floor(d) .. "m") or "")
-
-		if e.target and e.target.Parent then
-			for _, g in ipairs(e.target:GetDescendants()) do
-				if g:IsA("BillboardGui") and g.Enabled and not isOwnName(g) then
-					g.Enabled = false
-					table.insert(e.hidden, g)
+	local function fadeTree(root, alpha)
+		local b = baseState[root]
+		if not b then return end
+		for _, rec in ipairs(b.items) do
+			local d = rec.obj
+			if d and d.Parent then
+				if rec.text ~= nil then
+					tween(d, TWEEN.SMOOTH, {TextTransparency = rec.text + (1 - rec.text) * alpha})
+				end
+				if rec.bg ~= nil then
+					tween(d, TWEEN.SMOOTH, {BackgroundTransparency = rec.bg + (1 - rec.bg) * alpha})
+				end
+				if rec.stroke ~= nil then
+					tween(d, TWEEN.SMOOTH, {Transparency = rec.stroke + (1 - rec.stroke) * alpha})
 				end
 			end
 		end
 	end
-end
 
-local sampleStart, frames, acc = os.clock(), 0, 0
-table.insert(conns, S.RunService.RenderStepped:Connect(function(dt)
-	local rot = (os.clock() * 120) % 360
-	for g in pairs(rainbowGrads) do pcall(function() g.Rotation = rot end) end
-	ST.msValue = dt * 1000
-	frames = frames + 1
-	local now = os.clock()
-	if now - sampleStart >= 0.5 then
-		ST.fps = frames / (now - sampleStart)
-		frames = 0
-		sampleStart = now
+	captureBase(mainBody)
+	captureBase(quickScroller)
+
+	local function tabColor(isOn)
+		return isOn and Color3.fromRGB(60, 60, 80) or Color3.fromRGB(28, 28, 36)
 	end
-	acc = acc + dt
-	if acc >= CFG.UI_INTERVAL then
-		acc = 0
+
+	local function selectTab(name)
+		if tabBusy then return end
+		local isMain = name == "main"
+		local fromBody = mainBody.Visible and mainBody or quickScroller
+		local toBody = isMain and mainBody or quickScroller
+
+		tween(tabMain, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(isMain)})
+		tween(tabQuick, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(not isMain)})
+
+		if fromBody == toBody then return end
+		tabBusy = true
+
+		local base = baseState[fromBody].pos
+		tween(fromBody, TWEEN.FAST, {Position = base + UDim2.fromOffset(-40, 0)})
+		fadeTree(fromBody, 1)
+
+		task.delay(0.18, function()
+			fromBody.Visible = false
+			restoreBase(fromBody)
+
+			toBody.Visible = true
+			local target = baseState[toBody].pos
+			toBody.Position = target + UDim2.fromOffset(40, 0)
+			fadeTree(toBody, 1)
+			task.wait()
+			restoreBase(toBody)
+			toBody.Position = target + UDim2.fromOffset(40, 0)
+			fadeTree(toBody, 1)
+			task.wait()
+			fadeTree(toBody, 0)
+			tween(toBody, TWEEN.SMOOTH, {Position = target})
+
+			task.delay(0.28, function()
+				restoreBase(toBody)
+				tabBusy = false
+			end)
+		end)
+	end
+	tabMain.Activated:Connect(function() selectTab("main") end)
+	tabQuick.Activated:Connect(function() selectTab("quick") end)
+	mainBody.Visible = true
+	quickScroller.Visible = false
+
+	-- ===== thông báo =====
+	UI.notif = Instance.new("Frame")
+	UI.notif.Size = UDim2.fromOffset(CFG.NOTIF_WIDTH, 26)
+	UI.notif.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+	UI.notif.BackgroundTransparency = 0.1
+	UI.notif.BorderSizePixel = 0
+	UI.notif.Visible = false
+	UI.notif.ZIndex = 30
+	UI.notif.Parent = UI.gui
+	Instance.new("UICorner", UI.notif).CornerRadius = UDim.new(0, 13)
+	rainbowStroke(UI.notif, 2, 0)
+
+	UI.notifLbl = Instance.new("TextLabel")
+	UI.notifLbl.Size = UDim2.fromScale(1, 1)
+	UI.notifLbl.BackgroundTransparency = 1
+	UI.notifLbl.Font = Enum.Font.GothamBold
+	UI.notifLbl.TextSize = 12
+	UI.notifLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	UI.notifLbl.RichText = true
+	UI.notifLbl.Text = ""
+	UI.notifLbl.ZIndex = 31
+	UI.notifLbl.Parent = UI.notif
+
+	local function placeNotif()
+		local vp = getViewport()
+		local x, y = currentPos()
+		UI.notif.Position = UDim2.fromOffset(
+			math.clamp(x + ST.curSize.X / 2 - CFG.NOTIF_WIDTH / 2, 0, math.max(0, vp.X - CFG.NOTIF_WIDTH)),
+			math.min(y + ST.curSize.Y + 6, vp.Y - 30)
+		)
+	end
+
+	local noticeToken = 0
+	UI.showNotice = function(richText)
+		UI.notifLbl.Text = richText
+		placeNotif()
+		UI.notif.Visible = true
+		noticeToken = noticeToken + 1
+		local my = noticeToken
+		task.delay(CFG.NOTIF_DURATION, function()
+			if my == noticeToken then UI.notif.Visible = false end
+		end)
+	end
+
+	UI.notifyStatus = function(msg, col)
+		UI.showNotice(string.format('<font color="%s">%s</font>', toHex(col or Color3.fromRGB(255, 255, 255)), msg))
+	end
+
+	-- ===== mở/đóng và kéo =====
+	local header = Instance.new("TextButton")
+	header.Name = "HeaderDrag"
+	header.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
+	header.BackgroundTransparency = 1
+	header.Text = ""
+	header.AutoButtonColor = false
+	header.Active = true
+	header.ZIndex = 21
+	header.Parent = UI.island
+
+	local function setExpanded(v)
+		ST.expanded = v
+		ST.curSize = v and CFG.EXPANDED_VEC or Vector2.new(CFG.ICON_SIZE, CFG.ICON_SIZE)
+		clampSquare()
+		local x, y = currentPos()
+		tween(UI.island, TWEEN.BOUNCE, {Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y), Position = UDim2.fromOffset(x, y)})
+		UI.expandedGroup.Visible = v
+		bgLayer.Visible = v
+		header.Size = v and UDim2.fromOffset(CFG.EXPANDED_VEC.X, 54) or UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
+		placeNotif()
+	end
+
+	local dragging, moved, dragStart, startX, startY, dragWasExpanded = false, false, Vector2.new(0, 0), 0, 0, false
+	local function isPointer(t) return t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch end
+
+	table.insert(conns, header.InputBegan:Connect(function(input)
+		if isPointer(input.UserInputType) then
+			dragging, moved, dragWasExpanded = true, false, ST.expanded
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startX, startY = ST.squareX, ST.squareY
+		end
+	end))
+
+	table.insert(conns, S.UIS.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local dx, dy = input.Position.X - dragStart.X, input.Position.Y - dragStart.Y
+			if not moved and math.sqrt(dx * dx + dy * dy) > CFG.DRAG_THRESHOLD then moved = true end
+			if moved and not dragWasExpanded then
+				ST.squareX, ST.squareY = startX + dx, startY + dy
+				clampSquare()
+				UI.island.Position = UDim2.fromOffset(ST.squareX, ST.squareY)
+				placeNotif()
+				placeQuickBar()
+			end
+		end
+	end))
+
+	table.insert(conns, S.UIS.InputEnded:Connect(function(input)
+		if dragging and isPointer(input.UserInputType) then
+			dragging = false
+			if not moved then
+				setExpanded(not dragWasExpanded)
+			end
+		end
+	end))
+
+	-- ===== loading: thu về đúng vị trí island rồi biến mất =====
+	local loadFrame = Instance.new("Frame")
+	loadFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	loadFrame.Position = UDim2.fromScale(0.5, 0.5)
+	loadFrame.Size = UDim2.fromOffset(224, 76)
+	loadFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+	loadFrame.BackgroundTransparency = 0.05
+	loadFrame.BorderSizePixel = 0
+	loadFrame.ZIndex = 50
+	loadFrame.ClipsDescendants = true
+	loadFrame.Parent = UI.gui
+	local loadCorner = Instance.new("UICorner", loadFrame)
+	loadCorner.CornerRadius = UDim.new(0, 16)
+	local loadStroke = rainbowStroke(loadFrame, 2, 0)
+
+	local loadTitle = mkLabel(loadFrame, {Text = "💎 " .. SCRIPT_NAME, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 20), ZIndex = 51})
+	local loadSub = mkLabel(loadFrame, {Text = "đang khởi tạo...", TextSize = 11, TextColor3 = Color3.fromRGB(175, 175, 190), TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 30), Size = UDim2.new(1, -20, 0, 14), ZIndex = 51})
+
+	local barBg = Instance.new("Frame")
+	barBg.Position = UDim2.fromOffset(16, 52)
+	barBg.Size = UDim2.new(1, -32, 0, 8)
+	barBg.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+	barBg.BorderSizePixel = 0
+	barBg.ZIndex = 51
+	barBg.Parent = loadFrame
+	Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.new(0, 0, 1, 0)
+	barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	barFill.BorderSizePixel = 0
+	barFill.ZIndex = 52
+	barFill.Parent = barBg
+	Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+	rainbowFill(barFill)
+
+	local function collapseLoadingIntoIsland()
+		local ix, iy = currentPos()
+		local target = UDim2.fromOffset(ix + CFG.ICON_SIZE / 2, iy + CFG.ICON_SIZE / 2)
+		local tw1 = tween(loadFrame, TWEEN.COLLAPSE, {
+			Position = target,
+			Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
+			BackgroundTransparency = 0,
+		})
+		tween(loadCorner, TWEEN.COLLAPSE, {CornerRadius = UDim.new(0, 14)})
+		tween(loadTitle, TWEEN.FAST, {TextTransparency = 1})
+		tween(loadSub, TWEEN.FAST, {TextTransparency = 1})
+		tween(barBg, TWEEN.FAST, {BackgroundTransparency = 1})
+		tween(barFill, TWEEN.FAST, {BackgroundTransparency = 1})
+		tween(loadStroke, TWEEN.FAST, {Transparency = 1})
+		if tw1 then
+			tw1.Completed:Connect(function()
+				pcall(function() loadFrame:Destroy() end)
+			end)
+		else
+			task.delay(0.5, function() pcall(function() loadFrame:Destroy() end) end)
+		end
+	end
+
+	for _, id in ipairs(wantPins) do
+		if quickToggles[id] and pinnedCount() < CFG.QUICK_MAX then quickToggles[id].set(true) end
+	end
+	if wantEsp then UI.espToggle.set(true) end
+	if wantWalk then UI.walkToggle.set(true) end
+	if wantSteal then UI.stealToggle.set(true) end
+	if wantBoost then UI.boostToggle.set(true) end
+	ST.restoring = false
+	saveConfig()
+
+	local function refreshUI()
+		if not ST.uiReady then return end
+		ST.ping = getPing()
+		UI.statsLbl.Text = string.format("FPS %d · PING %s", math.floor(ST.fps + 0.5), ST.ping and (ST.ping .. "ms") or "--")
+
+		local root = getRoot()
+		if root then
+			local p = root.Position
+			UI.posLbl.Text = string.format("X %d · Y %d · Z %d", math.floor(p.X + 0.5), math.floor(p.Y + 0.5), math.floor(p.Z + 0.5))
+		else
+			UI.posLbl.Text = "POS --"
+		end
+
+		local walkText = ""
+		if ST.dropRec.active then
+			walkText = "  ·  đi nhặt trứng rơi"
+		elseif ST.returningSteal then
+			walkText = "  ·  về điểm steal"
+		elseif ST.b10Phase == "toWaypoint" then
+			walkText = "  ·  biome 10: chạy tới điểm"
+		elseif ST.walkOn then
+			walkText = ST.walkTarget and "  ·  đang đi" or "  ·  chờ quặng"
+		end
+		UI.statusLbl.Text = ST.statusText .. "  ·  " .. ST.knownTotal .. " quặng · " .. ST.trackedCount .. " highlight" .. walkText
+		UI.biomeLbl.Text = ST.biomeCF and ("biome: " .. tostring(ST.biomeName)) or ("biome: chưa thấy '" .. CFG.BIOME_KEYWORD .. "' — không quét")
+
+		for _, r in pairs(rows) do r.refresh() end
+		syncTracked()
+		syncStealLine()
+		refreshQuickBarVis()
+
+		for id, p in pairs(pills) do
+			local fn = FUNC_BY_ID[id]
+			if fn then
+				local active = fn.action and ST.hopping or (fn.get and fn.get()) or false
+				p.dot.BackgroundColor3 = active and CFG.ON_COLOR or CFG.OFF_COLOR
+				p.dotStroke.Transparency = active and 0 or 1
+				local base = active and Color3.fromRGB(14, 40, 28) or Color3.fromRGB(26, 26, 34)
+				p.bg.Color = ColorSequence.new(base, Color3.fromRGB(8, 8, 12))
+			end
+		end
+
+		local now = os.clock()
+		local hpInterval = ST.boostOn and CFG.HP_REFRESH_BOOST or CFG.HP_REFRESH
+		for _, e in pairs(tracked) do
+			local d = distanceTo(e.part)
+			local inR = (d == nil or d <= ST.maxDist)
+			if e.inRange ~= inR then
+				e.inRange = inR
+				if e.hl then e.hl.Enabled = inR end
+				if e.bb then e.bb.Enabled = inR end
+			end
+
+			ensureLine(e)
+
+			if now - (e.hpAt or 0) >= hpInterval then
+				e.hpAt = now
+				local cur, mx = readOreHp(e.target)
+				e.hpText = formatHp(cur, mx)
+			end
+
+			e.lbl.Text = e.ore.label .. "  " .. (e.hpText or "HP ?") .. (d and ("  " .. math.floor(d) .. "m") or "")
+
+			if e.target and e.target.Parent then
+				for _, g in ipairs(e.target:GetDescendants()) do
+					if g:IsA("BillboardGui") and g.Enabled and not isOwnName(g) then
+						g.Enabled = false
+						table.insert(e.hidden, g)
+					end
+				end
+			end
+		end
+	end
+
+	local sampleStart, frames, acc = os.clock(), 0, 0
+	table.insert(conns, S.RunService.RenderStepped:Connect(function(dt)
+		local rot = (os.clock() * 120) % 360
+		for g in pairs(rainbowGrads) do pcall(function() g.Rotation = rot end) end
+		ST.msValue = dt * 1000
+		frames = frames + 1
+		local now = os.clock()
+		if now - sampleStart >= 0.5 then
+			ST.fps = frames / (now - sampleStart)
+			frames = 0
+			sampleStart = now
+		end
+		acc = acc + dt
+		if acc >= CFG.UI_INTERVAL then
+			acc = 0
+			refreshUI()
+		end
+	end))
+
+	UI.gui.Destroying:Connect(function()
+		ST.alive = false
+		ST.uiReady = false
+		ST.walkOn = false
+		ST.b10Phase = nil
+		ST.dropRec.active = false
+		if UI.applyBoost then UI.applyBoost(false) end
+		setStealEnabled(false)
+		destroyStealLine()
+		stopESP()
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		conns, rainbowGrads = {}, {}
+	end)
+
+	task.spawn(function()
+		local t0 = os.clock()
+		while ST.alive and (os.clock() - t0) < CFG.LOADING_DURATION do
+			local pct = math.clamp((os.clock() - t0) / CFG.LOADING_DURATION, 0, 1)
+			barFill.Size = UDim2.new(pct, 0, 1, 0)
+			loadSub.Text = pct < 0.4 and "đang tải giao diện..." or (pct < 0.78 and "đang quét vùng Cosmic Sanctuary..." or "sẵn sàng!")
+			task.wait(0.03)
+		end
+		if not ST.alive then return end
+		barFill.Size = UDim2.new(1, 0, 1, 0)
+		loadSub.Text = ST.reconnectedRun and "đã vào lại · bật lại script..." or "sẵn sàng!"
+		task.wait(0.15)
+
+		ST.uiReady = true
+		UI.island.Visible = true
+		collapseLoadingIntoIsland()
+
+		if ST.stealOn then
+			snapshotExistingTools()
+			refreshAllPrompts()
+		end
+		if ST.espOn then
+			startESP()
+		end
+		if ST.reconnectedRun and UI.notifyStatus then
+			UI.notifyStatus("auto reconnect: đã bật lại script", Color3.fromRGB(70, 210, 130))
+		end
+		refreshQuickBarVis()
 		refreshUI()
-	end
-end))
-
-UI.gui.Destroying:Connect(function()
-	ST.alive = false
-	ST.uiReady = false
-	ST.walkOn = false
-	ST.b10Phase = nil
-	ST.dropRec.active = false
-	setStealEnabled(false)
-	destroyStealLine()
-	stopESP()
-	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-	conns, rainbowGrads = {}, {}
-end)
-
-task.spawn(function()
-	local t0 = os.clock()
-	while ST.alive and (os.clock() - t0) < CFG.LOADING_DURATION do
-		local pct = math.clamp((os.clock() - t0) / CFG.LOADING_DURATION, 0, 1)
-		barFill.Size = UDim2.new(pct, 0, 1, 0)
-		loadSub.Text = pct < 0.4 and "đang tải giao diện..." or (pct < 0.78 and "đang quét vùng Cosmic Sanctuary..." or "sẵn sàng!")
-		task.wait(0.03)
-	end
-	if not ST.alive then return end
-	barFill.Size = UDim2.new(1, 0, 1, 0)
-	loadSub.Text = ST.reconnectedRun and "đã vào lại · bật lại script..." or "sẵn sàng!"
-	task.wait(0.15)
-
-	ST.uiReady = true
-	UI.island.Visible = true
-	collapseLoadingIntoIsland()
-
-	if ST.stealOn then
-		snapshotExistingTools()
-		refreshAllPrompts()
-	end
-	if ST.espOn then
-		startESP()
-	end
-	if ST.reconnectedRun and UI.notifyStatus then
-		UI.notifyStatus("auto reconnect: đã bật lại script", Color3.fromRGB(70, 210, 130))
-	end
-	refreshQuickBarVis()
-	refreshUI()
-end)
+	end)
+end
