@@ -1,5 +1,6 @@
--- Huongcuto (Delta Mobile Safe + Auto Steal + Line cầu vồng về điểm + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + FPS Booster + Hop Server + Toggle ngày/đêm + Dynamic Island + Nút khởi động + Menu rail + Nền cây Noel)
--- Nút khởi động: Lucian UX/UI Prompt #004 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#004
+-- Huongcuto (Delta Mobile Safe + Auto Steal + Line cầu vồng về điểm + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + FPS Booster + Hop Server + Toggle ngày/đêm + Dynamic Island + Nút khởi động + Nhánh menu + Menu rail + Nền cây Noel)
+-- Nút khởi động: Lucian UX/UI Prompt #004 + #401 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#004 · https://lucianlabs.dev/uxui-prompt/#401
+-- Nhánh menu: Lucian UX/UI Prompt #460 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#460
 -- Menu rail: Lucian UX/UI Prompt #040 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#040
 -- Nút hop: Lucian UX/UI Prompt #438 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#438
 -- Toggle ngày/đêm: Lucian UX/UI Prompt #447 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#447
@@ -65,6 +66,9 @@ local CFG = {
 	GATE_AUTO = 10,
 	DI_TIME = 1.5,
 	DI_PULSE = 0.9,
+	BUB_SIZE = 40,
+	BUB_GAP_X = 64,
+	BUB_GAP_Y = 56,
 	BIOME_KEYWORD = "Cosmic Sanctuary",
 	BIOME_SCAN_INTERVAL = 10,
 	BIOME_PAD_Y = 50,
@@ -122,6 +126,8 @@ local TWEEN = {
 	GATE_RELEASE = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 	GATE_MORPH = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut),
 	DI_SPRING = TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	BUB = TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	BUB_IN = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 }
 
 -- LED: xanh lá → hồng
@@ -2073,7 +2079,7 @@ function H.buildTree(parent)
 	end
 end
 
--- ===== GUI 1: container, island, nền động =====
+-- ===== GUI 1: container, logo, nền động =====
 do
 	local container = H.getContainer()
 	for _, name in ipairs({"Huongcuto", "Huongcuo", "system ore💎"}) do
@@ -3112,6 +3118,19 @@ do
 		end)
 	end
 
+	-- mở thẳng một tab (dùng khi bấm nhánh nhỏ từ logo), không có hiệu ứng trượt
+	UI.setTab = function(idx)
+		tabIdx = idx
+		tabBusy = false
+		UI.hl.Position = UDim2.fromOffset(0, (idx - 1) * 48)
+		UI.title.Text = H.NAV[idx].label
+		UI.title.TextTransparency = 0
+		UI.mainBody.Visible = idx == 1
+		UI.quickScroller.Visible = idx ~= 1
+		restoreBase(UI.mainBody)
+		restoreBase(UI.quickScroller)
+	end
+
 	for i, b in ipairs(UI.navBtns) do
 		b.Activated:Connect(function() selectTab(i) end)
 	end
@@ -3126,7 +3145,7 @@ do
 	UI.quickScroller.Visible = false
 end
 
--- ===== GUI 6: mở/đóng, kéo, cập nhật =====
+-- ===== GUI 6: logo mở 2 nhánh (Main / Quick Key), mở/đóng, kéo, cập nhật =====
 do
 	local header = Instance.new("TextButton")
 	header.Name = "HeaderDrag"
@@ -3138,7 +3157,80 @@ do
 	header.ZIndex = 21
 	header.Parent = UI.island
 
-	local function setExpanded(v)
+	-- hai nhánh nhỏ bung ra từ logo: 1 = Main, 2 = Quick Key
+	UI.bubs = {}
+	UI.bubOpen = false
+	for i, it in ipairs(H.NAV) do
+		local b = Instance.new("TextButton")
+		b.Name = "Bub_" .. it.id
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Position = UDim2.fromOffset(0, 0)
+		b.Size = UDim2.fromOffset(22, 22)
+		b.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 16
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.TextTransparency = 1
+		b.Text = it.icon
+		b.AutoButtonColor = false
+		b.BorderSizePixel = 0
+		b.ZIndex = 33
+		b.Visible = false
+		b.Parent = UI.gui
+		Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+		H.rainbowStroke(b, 1.5, 0.2)
+		b.Activated:Connect(function() H.openTab(i) end)
+		UI.bubs[i] = b
+	end
+
+	-- đặt / bung / thu nhánh; instant = đặt thẳng không tween (dùng khi kéo logo)
+	function H.placeBubbles(show, instant)
+		if not (UI.bubs and #UI.bubs > 0) then return end
+		UI.bubOpen = show
+		local vp = H.getViewport()
+		local half = CFG.ICON_SIZE / 2
+		local cx, cy = ST.squareX + half, ST.squareY + half
+		local dir = (ST.squareX > vp.X / 2) and -1 or 1
+		local OFFS = {{dir * CFG.BUB_GAP_X, 0}, {dir * CFG.BUB_GAP_X * 0.72, CFG.BUB_GAP_Y}}
+		for i, b in ipairs(UI.bubs) do
+			local tx, ty, sz, tt = cx, cy, 22, 1
+			if show then
+				tx, ty = cx + OFFS[i][1], cy + OFFS[i][2]
+				sz, tt = CFG.BUB_SIZE, 0
+				b.Visible = true
+			end
+			local pos, size = UDim2.fromOffset(tx, ty), UDim2.fromOffset(sz, sz)
+			if instant or CFG.REDUCED_MOTION then
+				b.Position = pos
+				b.Size = size
+				b.TextTransparency = tt
+				if not show then b.Visible = false end
+			else
+				task.delay(show and (i - 1) * 0.06 or 0, function()
+					if not b.Parent or show ~= UI.bubOpen then return end
+					H.tween(b, show and TWEEN.BUB or TWEEN.BUB_IN, {Position = pos, Size = size, TextTransparency = tt})
+					if not show then
+						task.delay(0.3, function()
+							if b.Parent and not UI.bubOpen then b.Visible = false end
+						end)
+					end
+				end)
+			end
+		end
+	end
+
+	-- bấm nhánh: thu nhánh và mở panel đúng tab
+	function H.openTab(i)
+		if not ST.uiReady then return end
+		H.placeBubbles(false)
+		H.setExpanded(true, i)
+	end
+
+	function H.setExpanded(v, tabIdx)
+		if v then
+			H.placeBubbles(false, true)
+			if tabIdx and UI.setTab then UI.setTab(tabIdx) end
+		end
 		ST.expanded = v
 		ST.curSize = v and CFG.EXPANDED_VEC or Vector2.new(CFG.ICON_SIZE, CFG.ICON_SIZE)
 		H.clampSquare()
@@ -3172,6 +3264,7 @@ do
 				H.clampSquare()
 				UI.island.Position = UDim2.fromOffset(ST.squareX, ST.squareY)
 				H.placeQuickBar()
+				if UI.bubOpen then H.placeBubbles(true, true) end
 			end
 		end
 	end))
@@ -3179,7 +3272,11 @@ do
 	table.insert(conns, S.UIS.InputEnded:Connect(function(input)
 		if dragging and isPointer(input.UserInputType) then
 			dragging = false
-			if not moved then setExpanded(not dragWasExpanded) end
+			if not moved then
+				-- chạm logo: đang mở panel thì thu lại; chưa mở thì bung/thu 2 nhánh
+				if ST.expanded then H.setExpanded(false)
+				else H.placeBubbles(not UI.bubOpen) end
+			end
 		end
 	end))
 
@@ -3535,6 +3632,7 @@ do
 		DI.render()
 	end
 
+	-- hiện thông báo, tự mất sau CFG.DI_TIME giây kèm thanh đếm ngược
 	function DI.alert(title, col, sub)
 		DI.title = title
 		DI.sub = sub
@@ -3602,10 +3700,20 @@ do
 	DI.render()
 end
 
--- ===== Nút khởi động: nút xanh lá bo tròn, tiến trình xanh, ✓ vẽ ra, thu về logo tròn, tự chạy sau 10s (theo prompt #004) =====
+-- ===== Nút khởi động (theo prompt #401 + #004): nút xanh lá bo tròn, vòng 4 màu xoay, chữ đổi, ✓ vẽ ra, thu về logo tròn, tự chạy sau 10s =====
 do
-	local BTN_W, BTN_H = 268, 66
-	local started = false
+	local BTN_W, BTN_H, BUSY_W, OK_W = 268, 66, 210, 190
+	local ICON_C = 33 -- tâm biểu tượng trong nút (px)
+	local started, ringOn = false, false
+
+	-- bốn màu Google cho vòng xoay (kiểu #401)
+	local GOOGLE_GRAD = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(234, 67, 53)),
+		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(251, 188, 5)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(52, 168, 83)),
+		ColorSequenceKeypoint.new(0.75, Color3.fromRGB(66, 133, 244)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(234, 67, 53)),
+	})
 
 	local root = Instance.new("Frame")
 	root.Name = "SysOreGate"
@@ -3664,7 +3772,7 @@ do
 	btnScale.Parent = btn
 	local btnStroke = H.rainbowStroke(btn, 1.5, 0.3)
 
-	-- thanh tiến trình xanh lá bo tròn, có dải sáng chạy qua
+	-- thanh tiến trình xanh lá: khung trong suốt cắt theo tiến độ, bên trong là thanh bo tròn
 	local fillClip = Instance.new("Frame")
 	fillClip.Size = UDim2.new(0, 0, 1, 0)
 	fillClip.BackgroundTransparency = 1
@@ -3673,7 +3781,7 @@ do
 	fillClip.ZIndex = 72
 	fillClip.Parent = btn
 	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromOffset(BTN_W, BTN_H)
+	fill.Size = UDim2.new(1, 0, 1, 0)
 	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	fill.BorderSizePixel = 0
 	fill.ZIndex = 72
@@ -3709,11 +3817,38 @@ do
 
 	local idleLbl = H.mkLabel(btn, {Text = "Bật Huongcuto", Font = Enum.Font.GothamBold, TextSize = 17, Position = UDim2.fromOffset(68, 0), Size = UDim2.new(1, -80, 1, 0), ZIndex = 75})
 	local runLbl = H.mkLabel(btn, {Text = "Đang tải 0%", Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 1, 0), TextTransparency = 1, ZIndex = 75})
+	local okTxt = H.mkLabel(btn, {Text = "Đã khởi động", Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Color3.fromRGB(12, 30, 22), Position = UDim2.fromOffset(58, 0), Size = UDim2.new(1, -64, 1, 0), TextTransparency = 1, ZIndex = 75})
+
+	-- vòng 4 màu xoay thay cho mũi tên khi đang tải (kiểu #401)
+	local ring = Instance.new("Frame")
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.Position = UDim2.fromOffset(ICON_C, BTN_H / 2)
+	ring.Size = UDim2.fromOffset(24, 24)
+	ring.BackgroundTransparency = 1
+	ring.Visible = false
+	ring.ZIndex = 75
+	ring.Parent = btn
+	Instance.new("UICorner", ring).CornerRadius = UDim.new(1, 0)
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.Color = Color3.fromRGB(255, 255, 255)
+	ringStroke.Thickness = 3
+	ringStroke.Transparency = 1
+	ringStroke.Parent = ring
+	local ringGrad = Instance.new("UIGradient")
+	ringGrad.Color = GOOGLE_GRAD
+	ringGrad.Parent = ringStroke
+
+	task.spawn(function()
+		while ST.alive and root.Parent do
+			if ringOn then ringGrad.Rotation = (os.clock() * 360) % 360 end
+			task.wait(0.03)
+		end
+	end)
 
 	-- dấu ✓ vẽ ra bằng hai thanh bo tròn
 	local okHolder = Instance.new("Frame")
 	okHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-	okHolder.Position = UDim2.fromScale(0.5, 0.5)
+	okHolder.Position = UDim2.fromOffset(ICON_C, BTN_H / 2)
 	okHolder.Size = UDim2.fromOffset(BTN_H, BTN_H)
 	okHolder.BackgroundTransparency = 1
 	okHolder.ZIndex = 75
@@ -3761,15 +3896,17 @@ do
 		H.refreshUI()
 	end
 
-	-- dấu ✓ hiện trong nền xanh, rồi thu thành hình tròn đúng vị trí logo
+	-- hoàn tất: vòng biến mất, chữ đổi, ✓ vẽ ra trên nền xanh, rồi thu về logo tròn
 	local function gateFold()
+		ringOn = false
 		H.safeRender(function()
+			H.tween(ringStroke, TWEEN.FAST, {Transparency = 1})
 			H.tween(runLbl, TWEEN.FAST, {TextTransparency = 1})
-			H.tween(fillClip, TWEEN.FAST, {BackgroundTransparency = 1})
 			H.tween(fill, TWEEN.FAST, {BackgroundTransparency = 1})
-			H.tween(btn, TWEEN.GATE_MORPH, {Size = UDim2.fromOffset(BTN_H, BTN_H), BackgroundColor3 = CFG.ON_COLOR})
+			H.tween(btn, TWEEN.GATE_MORPH, {Size = UDim2.fromOffset(OK_W, BTN_H), BackgroundColor3 = CFG.ON_COLOR})
 			H.tween(btnStroke, TWEEN.FAST, {Transparency = 1})
 			H.tween(haloStroke, TWEEN.FAST, {Transparency = 1})
+			H.tween(okTxt, TWEEN.FADE, {TextTransparency = 0})
 			H.tween(tickA, TWEEN.FADE, {Size = UDim2.fromOffset(5, 14)})
 			task.delay(0.15, function()
 				H.safeRender(function() H.tween(tickB, TWEEN.FADE, {Size = UDim2.fromOffset(5, 22)}) end)
@@ -3780,28 +3917,36 @@ do
 			H.safeRender(function()
 				local ix, iy = H.currentPos()
 				local half = CFG.ICON_SIZE / 2
+				H.tween(tickA, TWEEN.FAST, {BackgroundTransparency = 1})
+				H.tween(tickB, TWEEN.FAST, {BackgroundTransparency = 1})
+				H.tween(okTxt, TWEEN.FAST, {TextTransparency = 1})
+				H.tween(fileLbl, TWEEN.FAST, {TextTransparency = 1})
+				H.tween(hintLbl, TWEEN.FAST, {TextTransparency = 1})
 				local tw = H.tween(btn, TWEEN.COLLAPSE, {
 					Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
 					Position = UDim2.fromOffset(ix + half, iy + half),
 				})
 				H.tween(btnCorner, TWEEN.COLLAPSE, {CornerRadius = UDim.new(0, CFG.ICON_SIZE / 2)})
-				H.tween(fileLbl, TWEEN.FAST, {TextTransparency = 1})
-				H.tween(hintLbl, TWEEN.FAST, {TextTransparency = 1})
 				if tw then tw.Completed:Connect(finishBoot) else task.delay(0.5, finishBoot) end
 			end)
 		end)
 	end
 
+	-- bắt đầu tải: nút co lại, vòng 4 màu xuất hiện, thanh tiến trình chạy
 	local function gateStart()
 		if started then return end
 		started = true
 		local dur = CFG.REDUCED_MOTION and 0.3 or CFG.GATE_TIME
+		ringOn = true
 		H.safeRender(function()
 			H.tween(idleLbl, TWEEN.FAST, {TextTransparency = 1})
 			H.tween(arrowBg, TWEEN.FAST, {BackgroundTransparency = 1})
 			H.tween(arrow, TWEEN.FAST, {TextTransparency = 1})
 			H.tween(hintLbl, TWEEN.FAST, {TextTransparency = 1})
+			H.tween(btn, TWEEN.GATE_MORPH, {Size = UDim2.fromOffset(BUSY_W, BTN_H)})
 			H.tween(runLbl, TWEEN.FAST, {TextTransparency = 0})
+			ring.Visible = true
+			H.tween(ringStroke, TWEEN.FAST, {Transparency = 0})
 			H.tween(fillClip, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)})
 			H.tween(shine, TweenInfo.new(0.9, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), {Position = UDim2.new(1.2, 0, 0, 0)})
 		end)
