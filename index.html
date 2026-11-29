@@ -1,8 +1,14 @@
--- Huongcuto (Delta Mobile Safe + Quick Key + Đi thẳng + Auto Steal + Chỉ chạy sau Loading + Line cầu vồng về điểm + Menu ngang + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + Chuyển tab animation + Loading thu về island + Nền động living green + Fix line ESP + Fix thông báo trùng + Không nhảy khi đi quặng + Tự nhặt lại trứng rơi + FPS Booster)
+  -- Huongcuto (Delta Mobile Safe + Quick Key + Đi thẳng + Auto Steal + Line cầu vồng về điểm + Auto Swing + Anti AFK + Auto Reconnect + Auto biome 10 + HP quặng + FPS Booster + Hiệu ứng nút hop + Toggle ngày/đêm + Dynamic Island + Nút khởi động + Menu rail)
+-- Nút khởi động lấy ý tưởng từ Lucian UX/UI Prompt #004 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#004
+-- Menu rail lấy ý tưởng từ Lucian UX/UI Prompt #040 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#040
+-- Hiệu ứng nút hop lấy ý tưởng từ Lucian UX/UI Prompt #438 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#438
+-- Toggle ngày/đêm lấy ý tưởng từ Lucian UX/UI Prompt #447 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#447
+-- Dynamic Island lấy ý tưởng từ Lucian UX/UI Prompt #459 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#459
 local S = {
 	Players = game:GetService("Players"),
 	RunService = game:GetService("RunService"),
 	TweenService = game:GetService("TweenService"),
+	TextService = game:GetService("TextService"),
 	UIS = game:GetService("UserInputService"),
 	GuiService = game:GetService("GuiService"),
 	Stats = game:GetService("Stats"),
@@ -24,11 +30,12 @@ local CFG = {
 	RESCAN_INTERVAL = 3,
 	UI_INTERVAL = 0.25,
 	EQUIP_INTERVAL = 0.5,
-	NOTIF_DURATION = 1,
 	DRAG_THRESHOLD = 6,
-	NOTIF_WIDTH = 240,
 	ICON_SIZE = 52,
-	EXPANDED_VEC = Vector2.new(480, 252),
+	EXPANDED_VEC = Vector2.new(520, 300),
+	RAIL_C = 60,
+	RAIL_W = 150,
+	RAIL_H = 284,
 	SIZE_MIN = 0.1,
 	SIZE_MAX = 2.0,
 	SIZE_STEP = 0.1,
@@ -50,7 +57,8 @@ local CFG = {
 	QUICK_MAX = 3,
 	FILE = "huongcuto_config.json",
 	RECON_FLAG = "huongcuto_reconnect.flag",
-	LOADING_DURATION = 2,
+	GATE_TIME = 2.2,
+	DI_TIME = 1.5,
 	BIOME_KEYWORD = "Cosmic Sanctuary",
 	BIOME_SCAN_INTERVAL = 10,
 	BIOME_PAD_Y = 50,
@@ -81,6 +89,14 @@ local CFG = {
 	BG_LEAVES = 9,
 	BG_ROOTS = 5,
 	BOOST_FPS_CAP = 60,
+	HOP_OK_MS = 1000,
+	HOP_OK_MS_REDUCED = 600,
+	HOP_BTN_H = 24,
+	HOP_BTN_FULL_W = 68,
+	HOP_OK_COLOR = Color3.fromRGB(126, 232, 192),
+	HOP_BTN_COLOR = Color3.fromRGB(45, 45, 55),
+	-- đặt true để tắt chuyển động (tương đương prefers-reduced-motion)
+	REDUCED_MOTION = false,
 }
 
 local TWEEN = {
@@ -88,16 +104,26 @@ local TWEEN = {
 	FAST = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 	SMOOTH = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
 	COLLAPSE = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+	PRESS = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	SHRINK = TweenInfo.new(0.46, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut),
+	GROW = TweenInfo.new(0.62, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	DN = TweenInfo.new(0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+	SUN = TweenInfo.new(0.75, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	TPRESS_IN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	TPRESS_OUT = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	RAIL = TweenInfo.new(0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+	HL = TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	GATE_PRESS = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	GATE_RELEASE = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	GATE_MORPH = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut),
 }
 
+-- LED cầu vồng: xanh dương → hồng
 local RAINBOW = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
-	ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
-	ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
-	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 255)),
-	ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
-	ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(62, 168, 255)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 111, 176)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(62, 168, 255)),
 })
 
 local ORES = {
@@ -143,11 +169,9 @@ local ST = {
 	qTail = 0,
 	walkTarget = nil,
 	walkAge = 0,
-	walkSidestepUntil = 0,
-	walkSidestepGoal = nil,
-	walkSideSign = 1,
-	walkStuckT = 0,
-	walkLastPos = nil,
+	walkMove = {stuckT = 0, lastPos = nil},
+	waitMove = {stuckT = 0, lastPos = nil},
+	stealMove = {stuckT = 0, lastPos = nil},
 	lastJumpAt = 0,
 	expanded = false,
 	curSize = Vector2.new(CFG.ICON_SIZE, CFG.ICON_SIZE),
@@ -156,54 +180,49 @@ local ST = {
 	b10On = false,
 	b10SpawnPos = nil,
 	b10Phase = nil,
-	b10Run = false,
 	b10Inside = false,
 	b10Move = {stuckT = 0, lastPos = nil},
-	walkMove = {stuckT = 0, lastPos = nil},
-	waitMove = {stuckT = 0, lastPos = nil},
-	stealMove = {stuckT = 0, lastPos = nil},
 	reconnectedRun = false,
 	boostOn = false,
 	heldName = nil,
 	heldPos = nil,
 	dropRec = {active = false, name = nil, pos = nil, startedAt = 0, missing = 0, mv = {stuckT = 0, lastPos = nil}},
+	afkOn = true,
+	reconOn = true,
+	reconnecting = false,
+	swingAt = 0,
+	swingEquipAt = 0,
+	wantEsp = false,
+	wantWalk = false,
+	wantSteal = false,
+	wantBoost = false,
+	wantPins = {},
 }
 
-local oreOrder = {}
-local known, knownCount = {}, {}
-local tracked, trackedPerKey = {}, {}
-local priority, rows = {}, {}
-local queue, queued = {}, {}
-local walkSkip = {}
-local savedPromptHold, seenTools = {}, {}
-local stealLine = {part = nil, att1 = nil, beam = nil, grad = nil}
-local conns, rainbowGrads = {}, {}
-local pills, FUNC_BY_ID = {}, {}
+-- H: hàm dùng chung. UI: trạng thái GUI dùng chung.
+local H = {}
 local UI = {}
-local antiAfkOn, reconnectOn = true, true
-local setWaitPos
-local setB10Spawn
-local cancelBiome10
+
+local oreOrder, known, knownCount = {}, {}, {}
+local tracked, trackedPerKey, priority, rows = {}, {}, {}, {}
+local queue, queued, walkSkip, savedPromptHold, seenTools = {}, {}, {}, {}, {}
+local stealLine = {part = nil, att1 = nil, beam = nil, grad = nil}
+local conns, rainbowGrads, pills, FUNC_BY_ID = {}, {}, {}, {}
+local HP_NAMES = {"Health", "HP", "Hp", "health", "hp", "Durability", "Durab", "Ore", "Value"}
+local MAX_NAMES = {"MaxHealth", "MaxHP", "MaxHp", "maxHealth", "maxhp", "MaxDurability", "MaxValue"}
+
+H.NAV = {
+	{id = "main", icon = "⛏", label = "Main"},
+	{id = "quick", icon = "⚡", label = "Quick Key"},
+}
 
 for i, o in ipairs(ORES) do
 	oreOrder[i] = o.key
 	knownCount[o.key] = 0
 end
 
-local function oreRank(key)
-	for i, k in ipairs(oreOrder) do
-		if k == key then return i end
-	end
-	return #oreOrder + 1
-end
-
-local function allowed(key)
-	if next(priority) == nil then return true end
-	return priority[key] == true
-end
-
 -- ===== helper =====
-local function getContainer()
+function H.getContainer()
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
 	if pg then return pg end
 	if typeof(gethui) == "function" then
@@ -214,7 +233,7 @@ local function getContainer()
 	return (ok2 and cg) or workspace
 end
 
-local function tween(obj, info, props)
+function H.tween(obj, info, props)
 	local ok, t = pcall(function()
 		local tw = S.TweenService:Create(obj, info, props)
 		tw:Play()
@@ -223,14 +242,19 @@ local function tween(obj, info, props)
 	return ok and t or nil
 end
 
-local function toHex(c)
+function H.safeRender(fn)
+	local ok, err = pcall(fn)
+	if not ok then warn("[Huongcuto] effect: " .. tostring(err)) end
+end
+
+function H.toHex(c)
 	return string.format("#%02X%02X%02X",
 		math.floor(c.R * 255 + 0.5),
 		math.floor(c.G * 255 + 0.5),
 		math.floor(c.B * 255 + 0.5))
 end
 
-local function mkLabel(parent, props)
+function H.mkLabel(parent, props)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
@@ -243,7 +267,7 @@ local function mkLabel(parent, props)
 	return l
 end
 
-local function rainbowStroke(parent, thickness, transparency)
+function H.rainbowStroke(parent, thickness, transparency)
 	local s = Instance.new("UIStroke")
 	s.Color = Color3.fromRGB(255, 255, 255)
 	s.Thickness = thickness
@@ -256,7 +280,7 @@ local function rainbowStroke(parent, thickness, transparency)
 	return s, g
 end
 
-local function rainbowFill(parent)
+function H.rainbowFill(parent)
 	local g = Instance.new("UIGradient")
 	g.Color = RAINBOW
 	g.Parent = parent
@@ -264,47 +288,47 @@ local function rainbowFill(parent)
 	return g
 end
 
-local function getPing()
+function H.getPing()
 	local ok, v = pcall(function()
 		return S.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
 	end)
 	return (ok and typeof(v) == "number") and math.floor(v + 0.5) or nil
 end
 
-local function getViewport()
+function H.getViewport()
 	local cam = workspace.CurrentCamera
 	return (cam and cam.ViewportSize) or Vector2.new(800, 450)
 end
 
-local function topInset()
+function H.topInset()
 	local ok, y = pcall(function() return S.GuiService:GetGuiInset().Y end)
 	return (ok and typeof(y) == "number") and y or 0
 end
 
-local function getPart(inst)
+function H.getPart(inst)
 	if inst:IsA("BasePart") then return inst end
 	if inst.PrimaryPart then return inst.PrimaryPart end
 	return inst:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function getRoot()
+function H.getRoot()
 	local char = LocalPlayer.Character
 	return char and char:FindFirstChild("HumanoidRootPart")
 end
 
-local function getHum()
+function H.getHum()
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	return (hum and hum.Health > 0) and hum or nil
 end
 
-local function distanceTo(part)
-	local root = getRoot()
+function H.distanceTo(part)
+	local root = H.getRoot()
 	if not (root and part and part.Parent) then return nil end
 	return (root.Position - part.Position).Magnitude
 end
 
-local function isOwn(inst)
+function H.isOwn(inst)
 	local p = inst
 	while p and p ~= workspace do
 		if string.sub(p.Name, 1, 6) == "SysOre" then return true end
@@ -313,18 +337,18 @@ local function isOwn(inst)
 	return false
 end
 
-local function isOwnName(x)
+function H.isOwnName(x)
 	return string.sub(x.Name, 1, 6) == "SysOre"
 end
 
 -- ===== nhận diện quặng =====
-local function norm(s)
+function H.norm(s)
 	return string.lower((string.gsub(s, "[%s_%-]", "")))
 end
 
-local function matchOre(text)
+function H.matchOre(text)
 	if type(text) ~= "string" then return nil end
-	local s = norm(text)
+	local s = H.norm(text)
 	if not string.find(s, "ore", 1, true) then return nil end
 	for _, o in ipairs(ORES) do
 		if string.find(s, o.key, 1, true) then return o end
@@ -332,12 +356,12 @@ local function matchOre(text)
 	return nil
 end
 
-local function oreTarget(inst)
+function H.oreTarget(inst)
 	local best, ore = nil, nil
 	local cur = inst
 	while cur and cur ~= workspace do
 		if cur:IsA("BasePart") or cur:IsA("Model") then
-			local o = matchOre(cur.Name)
+			local o = H.matchOre(cur.Name)
 			if o then best, ore = cur, o end
 		end
 		cur = cur.Parent
@@ -345,8 +369,8 @@ local function oreTarget(inst)
 	return best, ore
 end
 
-local function oreFromLabel(bb)
-	if isOwnName(bb) then return nil end
+function H.oreFromLabel(bb)
+	if H.isOwnName(bb) then return nil end
 	local anchor = bb.Adornee
 	if not anchor then
 		local p = bb.Parent
@@ -356,9 +380,9 @@ local function oreFromLabel(bb)
 	if not anchor then return nil end
 	for _, d in ipairs(bb:GetDescendants()) do
 		if d:IsA("TextLabel") or d:IsA("TextButton") then
-			local o = matchOre(d.Text)
+			local o = H.matchOre(d.Text)
 			if o then
-				local t = oreTarget(anchor)
+				local t = H.oreTarget(anchor)
 				return t or anchor, o
 			end
 		end
@@ -366,21 +390,225 @@ local function oreFromLabel(bb)
 	return nil
 end
 
-local function resolveOre(inst)
-	if isOwn(inst) then return nil end
-	if inst:IsA("BillboardGui") then return oreFromLabel(inst) end
+function H.resolveOre(inst)
+	if H.isOwn(inst) then return nil end
+	if inst:IsA("BillboardGui") then return H.oreFromLabel(inst) end
 	if inst:IsA("TextLabel") or inst:IsA("TextButton") then
 		local bb = inst:FindFirstAncestorWhichIsA("BillboardGui")
-		return bb and oreFromLabel(bb) or nil
+		return bb and H.oreFromLabel(bb) or nil
 	end
-	return oreTarget(inst)
+	return H.oreTarget(inst)
+end
+
+function H.oreRank(key)
+	for i, k in ipairs(oreOrder) do
+		if k == key then return i end
+	end
+	return #oreOrder + 1
+end
+
+function H.allowed(key)
+	if next(priority) == nil then return true end
+	return priority[key] == true
+end
+
+function H.clampSquare()
+	local vp = H.getViewport()
+	local minY = H.topInset() + 4
+	ST.squareX = math.clamp(ST.squareX, 0, math.max(0, vp.X - CFG.ICON_SIZE))
+	ST.squareY = math.clamp(ST.squareY, minY, math.max(minY, vp.Y - CFG.ICON_SIZE - 4))
+end
+
+function H.currentPos()
+	if ST.expanded then
+		local vp = H.getViewport()
+		return math.max(0, (vp.X - ST.curSize.X) / 2), math.max(H.topInset() + 4, (vp.Y - ST.curSize.Y) / 2)
+	end
+	return ST.squareX, ST.squareY
+end
+
+function H.pinnedCount()
+	local n = 0
+	for _, p in pairs(pills) do if p then n = n + 1 end end
+	return n
+end
+
+-- ===== toggle ngày/đêm (theo prompt #447) =====
+-- Bản này đặt đầy đủ trạng thái ngay khi dựng (không tween), nên lần đầu hiện đúng.
+function H.makeToggle(parent, y, text, initial, onChange, compact)
+	local state = initial
+	local rowH = compact and 26 or 30
+	H.mkLabel(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, y), Size = UDim2.new(0.62, 0, 0, rowH), ZIndex = 25})
+
+	local SUN_COLOR = Color3.fromRGB(255, 194, 31)
+	local MOON_COLOR = Color3.fromRGB(244, 243, 250)
+
+	local btn = Instance.new("TextButton")
+	btn.AnchorPoint = Vector2.new(1, 0)
+	btn.Position = UDim2.new(1, -8, 0, y + (compact and 1 or 2))
+	btn.Size = UDim2.fromOffset(50, 24)
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.BorderSizePixel = 0
+	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	btn.ZIndex = 25
+	btn.Parent = parent
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+	local pressScale = Instance.new("UIScale")
+	pressScale.Parent = btn
+	H.rainbowStroke(btn, 1.5, 0.2)
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.fromScale(1, 1)
+	track.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	track.BorderSizePixel = 0
+	track.ClipsDescendants = true
+	track.ZIndex = 25
+	track.Parent = btn
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local dayG = Instance.new("UIGradient")
+	dayG.Rotation = 90
+	dayG.Color = ColorSequence.new(Color3.fromRGB(62, 151, 236), Color3.fromRGB(134, 200, 255))
+	dayG.Parent = track
+
+	local night = Instance.new("Frame")
+	night.Size = UDim2.fromScale(1, 1)
+	night.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	night.BackgroundTransparency = 1
+	night.BorderSizePixel = 0
+	night.ZIndex = 25
+	night.Parent = track
+	local nightG = Instance.new("UIGradient")
+	nightG.Rotation = 90
+	nightG.Color = ColorSequence.new(Color3.fromRGB(21, 24, 64), Color3.fromRGB(44, 49, 112))
+	nightG.Parent = night
+
+	local stars = {}
+	local STAR_POS = {{0.18, 0.22, 2}, {0.34, 0.6, 1.5}, {0.46, 0.2, 2}, {0.62, 0.5, 1.5}}
+	for i, p in ipairs(STAR_POS) do
+		local s = Instance.new("Frame")
+		s.AnchorPoint = Vector2.new(0.5, 0.5)
+		s.Position = UDim2.fromScale(p[1], p[2])
+		s.Size = UDim2.fromOffset(p[3] * 2, p[3] * 2)
+		s.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		s.BackgroundTransparency = 1
+		s.BorderSizePixel = 0
+		s.ZIndex = 26
+		s.Parent = track
+		Instance.new("UICorner", s).CornerRadius = UDim.new(1, 0)
+		stars[i] = s
+	end
+
+	local cloudA = Instance.new("Frame")
+	cloudA.Size = UDim2.fromOffset(22, 9)
+	cloudA.BackgroundColor3 = Color3.fromRGB(207, 231, 255)
+	cloudA.BorderSizePixel = 0
+	cloudA.ZIndex = 26
+	cloudA.Parent = track
+	Instance.new("UICorner", cloudA).CornerRadius = UDim.new(1, 0)
+
+	local cloudB = Instance.new("Frame")
+	cloudB.Size = UDim2.fromOffset(16, 7)
+	cloudB.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	cloudB.BorderSizePixel = 0
+	cloudB.ZIndex = 26
+	cloudB.Parent = track
+	Instance.new("UICorner", cloudB).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Size = UDim2.fromOffset(18, 18)
+	knob.BackgroundColor3 = SUN_COLOR
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 27
+	knob.Parent = btn
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local craters = {}
+	local CRATER = {{4, 5, 4}, {10, 10, 5}, {11, 3, 2.5}}
+	for i, c in ipairs(CRATER) do
+		local f = Instance.new("Frame")
+		f.Position = UDim2.fromOffset(c[1], c[2])
+		f.Size = UDim2.fromOffset(c[3] * 2, c[3] * 2)
+		f.BackgroundColor3 = Color3.fromRGB(169, 164, 196)
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.ZIndex = 28
+		f.Parent = knob
+		Instance.new("UICorner", f).CornerRadius = UDim.new(1, 0)
+		craters[i] = f
+	end
+
+	-- đặt trạng thái theo state (dùng cho lần dựng đầu và khi vào lại game)
+	local function applyStatic()
+		local on = state
+		cloudA.Position = on and UDim2.fromOffset(4, 30) or UDim2.fromOffset(4, 14)
+		cloudB.Position = on and UDim2.fromOffset(24, 31) or UDim2.fromOffset(24, 15)
+		knob.Position = on and UDim2.fromOffset(37, 12) or UDim2.fromOffset(13, 12)
+		knob.BackgroundColor3 = on and MOON_COLOR or SUN_COLOR
+		night.BackgroundTransparency = on and 0 or 1
+		for _, c in ipairs(craters) do c.BackgroundTransparency = on and 0.35 or 1 end
+		for _, s in ipairs(stars) do s.BackgroundTransparency = on and 0 or 1 end
+	end
+
+	local function render(animate)
+		H.safeRender(function()
+			if not animate or CFG.REDUCED_MOTION then
+				applyStatic()
+				return
+			end
+			local on = state
+			H.tween(night, TWEEN.DN, {BackgroundTransparency = on and 0 or 1})
+			H.tween(cloudA, TWEEN.DN, {Position = on and UDim2.fromOffset(4, 30) or UDim2.fromOffset(4, 14)})
+			H.tween(cloudB, TWEEN.DN, {Position = on and UDim2.fromOffset(24, 31) or UDim2.fromOffset(24, 15)})
+			H.tween(knob, TWEEN.SUN, {
+				Position = on and UDim2.fromOffset(37, 12) or UDim2.fromOffset(13, 12),
+				BackgroundColor3 = on and MOON_COLOR or SUN_COLOR,
+			})
+			for _, c in ipairs(craters) do
+				H.tween(c, TWEEN.DN, {BackgroundTransparency = on and 0.35 or 1})
+			end
+			for i, s in ipairs(stars) do
+				local target = on and 0 or 1
+				task.delay(on and ((i - 1) * 0.06 + 0.15) or 0, function()
+					if s.Parent then H.tween(s, TWEEN.DN, {BackgroundTransparency = target}) end
+				end)
+			end
+		end)
+	end
+
+	local function pressDown()
+		H.safeRender(function()
+			if not CFG.REDUCED_MOTION then H.tween(pressScale, TWEEN.TPRESS_IN, {Scale = 0.97}) end
+		end)
+	end
+	local function pressUp()
+		H.safeRender(function()
+			if not CFG.REDUCED_MOTION then H.tween(pressScale, TWEEN.TPRESS_OUT, {Scale = 1}) end
+		end)
+	end
+	btn.MouseButton1Down:Connect(pressDown)
+	btn.MouseButton1Up:Connect(pressUp)
+	btn.MouseLeave:Connect(pressUp)
+
+	local api = {}
+	function api.get() return state end
+	function api.set(v, silent)
+		state = v
+		render(not silent)
+		if not silent and onChange then onChange(v) end
+	end
+	btn.Activated:Connect(function() api.set(not state) end)
+
+	-- đặt trạng thái ngay khi dựng và khi GUI sẵn sàng (tránh mất hiển thị khi vào lại game)
+	applyStatic()
+	api.refresh = function() applyStatic() end
+	return api
 end
 
 -- ===== đọc HP quặng =====
-local HP_NAMES = {"Health", "HP", "Hp", "health", "hp", "Durability", "Durab", "Ore", "Value"}
-local MAX_NAMES = {"MaxHealth", "MaxHP", "MaxHp", "maxHealth", "maxhp", "MaxDurability", "MaxValue"}
-
-local function scanAttrs(o)
+function H.scanAttrs(o)
 	for _, n in ipairs(HP_NAMES) do
 		local v = o:GetAttribute(n)
 		if type(v) == "number" then
@@ -395,7 +623,7 @@ local function scanAttrs(o)
 	return nil
 end
 
-local function scanAttrsLoose(o)
+function H.scanAttrsLoose(o)
 	local attrs = o:GetAttributes()
 	local cur, mx
 	for k, v in pairs(attrs) do
@@ -413,7 +641,7 @@ local function scanAttrsLoose(o)
 	return nil
 end
 
-local function parseHpText(txt)
+function H.parseHpText(txt)
 	if type(txt) ~= "string" or txt == "" then return nil end
 	local a, b = string.match(txt, "(%d+)%s*/%s*(%d+)")
 	if a and b then return tonumber(a), tonumber(b) end
@@ -422,14 +650,14 @@ local function parseHpText(txt)
 	return nil
 end
 
-local function findNearbyHp(target, part)
+function H.findNearbyHp(target, part)
 	if not part then return nil end
 	local scope = target.Parent
 	if scope and scope:IsA("Workspace") then scope = target end
 	if not scope then return nil end
 	for _, d in ipairs(scope:GetDescendants()) do
-		if (d:IsA("TextLabel") or d:IsA("TextButton")) and not isOwnName(d) and not isOwn(d) then
-			local cur, mx = parseHpText(d.Text)
+		if (d:IsA("TextLabel") or d:IsA("TextButton")) and not H.isOwnName(d) and not H.isOwn(d) then
+			local cur, mx = H.parseHpText(d.Text)
 			if cur then
 				local gui = d:FindFirstAncestorWhichIsA("BillboardGui") or d:FindFirstAncestorWhichIsA("SurfaceGui")
 				local anchorPart = nil
@@ -449,13 +677,13 @@ local function findNearbyHp(target, part)
 	return nil
 end
 
-local function readOreHp(target)
+function H.readOreHp(target)
 	if not target or not target.Parent then return nil end
 
-	local cur, mx = scanAttrs(target)
+	local cur, mx = H.scanAttrs(target)
 	if cur then return cur, mx end
 	for _, d in ipairs(target:GetDescendants()) do
-		cur, mx = scanAttrs(d)
+		cur, mx = H.scanAttrs(d)
 		if cur then return cur, mx end
 	end
 
@@ -476,28 +704,28 @@ local function readOreHp(target)
 		return hpVal.Value, maxVal and maxVal.Value or nil
 	end
 
-	cur, mx = scanAttrsLoose(target)
+	cur, mx = H.scanAttrsLoose(target)
 	if cur then return cur, mx end
 	for _, d in ipairs(target:GetDescendants()) do
-		cur, mx = scanAttrsLoose(d)
+		cur, mx = H.scanAttrsLoose(d)
 		if cur then return cur, mx end
 	end
 
 	for _, d in ipairs(target:GetDescendants()) do
-		if (d:IsA("TextLabel") or d:IsA("TextButton")) and not isOwnName(d) then
-			local c2, m2 = parseHpText(d.Text)
+		if (d:IsA("TextLabel") or d:IsA("TextButton")) and not H.isOwnName(d) then
+			local c2, m2 = H.parseHpText(d.Text)
 			if c2 then return c2, m2 end
 		end
 	end
 
-	local part = getPart(target)
-	cur, mx = findNearbyHp(target, part)
+	local part = H.getPart(target)
+	cur, mx = H.findNearbyHp(target, part)
 	if cur then return cur, mx end
 
 	return nil
 end
 
-local function formatHp(cur, mx)
+function H.formatHp(cur, mx)
 	if cur == nil then return "HP ?" end
 	if mx and mx > 0 then
 		return string.format("%d/%d", math.floor(cur + 0.5), math.floor(mx + 0.5))
@@ -506,7 +734,7 @@ local function formatHp(cur, mx)
 end
 
 -- ===== config =====
-local function saveConfig()
+function H.saveConfig()
 	if ST.restoring or typeof(writefile) ~= "function" then return end
 	local pinList, pri = {}, {}
 	for id in pairs(pills) do table.insert(pinList, id) end
@@ -521,8 +749,8 @@ local function saveConfig()
 		swing = ST.swingOn,
 		biome10 = ST.b10On,
 		boost = ST.boostOn,
-		afk = antiAfkOn,
-		reconnect = reconnectOn,
+		afk = ST.afkOn,
+		reconnect = ST.reconOn,
 		scale = ST.espScale,
 		dist = ST.maxDist,
 		pins = pinList,
@@ -539,7 +767,7 @@ local function saveConfig()
 	pcall(function() writefile(CFG.FILE, S.HttpService:JSONEncode(data)) end)
 end
 
-local function loadConfig()
+function H.loadConfig()
 	if typeof(isfile) ~= "function" or typeof(readfile) ~= "function" then return nil end
 	local ok, res = pcall(function()
 		if not isfile(CFG.FILE) then return nil end
@@ -548,7 +776,7 @@ local function loadConfig()
 	return (ok and type(res) == "table") and res or nil
 end
 
-local function checkReconnectRun()
+function H.checkReconnectRun()
 	if _G.HUONGCUTO_RECONNECT == true then
 		_G.HUONGCUTO_RECONNECT = nil
 		return true
@@ -563,71 +791,14 @@ local function checkReconnectRun()
 	return false
 end
 
-local wantEsp, wantWalk, wantSteal, wantBoost, wantPins = false, false, false, false, {}
-do
-	ST.reconnectedRun = checkReconnectRun()
-
-	local saved = loadConfig()
-	if saved then
-		local ORE_KEYS = {}
-		for _, o in ipairs(ORES) do ORE_KEYS[o.key] = true end
-		if type(saved.order) == "table" then
-			local seen, order = {}, {}
-			for _, k in ipairs(saved.order) do
-				if ORE_KEYS[k] and not seen[k] then
-					seen[k] = true
-					table.insert(order, k)
-				end
-			end
-			for _, o in ipairs(ORES) do
-				if not seen[o.key] then table.insert(order, o.key) end
-			end
-			oreOrder = order
-		end
-		if type(saved.priority) == "table" then
-			for k, v in pairs(saved.priority) do
-				if ORE_KEYS[k] and v == true then priority[k] = true end
-			end
-		end
-		if type(saved.scale) == "number" then ST.espScale = math.clamp(saved.scale, CFG.SIZE_MIN, CFG.SIZE_MAX) end
-		if type(saved.dist) == "number" then ST.maxDist = math.clamp(saved.dist, CFG.DIST_MIN, CFG.DIST_MAX) end
-		if type(saved.auto) == "boolean" then ST.autoEquipOn = saved.auto end
-		if type(saved.swing) == "boolean" then ST.swingOn = saved.swing end
-		if type(saved.biome10) == "boolean" then ST.b10On = saved.biome10 end
-		if type(saved.afk) == "boolean" then antiAfkOn = saved.afk end
-		if type(saved.reconnect) == "boolean" then reconnectOn = saved.reconnect end
-		wantEsp = saved.esp == true
-		wantWalk = saved.walk == true
-		wantSteal = saved.steal == true
-		wantBoost = saved.boost == true
-		if type(saved.pins) == "table" then
-			for _, id in ipairs(saved.pins) do
-				if type(id) == "string" then table.insert(wantPins, id) end
-			end
-		end
-		local w = saved.wait
-		if type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and type(w.z) == "number" then
-			ST.waitPos = Vector3.new(w.x, w.y, w.z)
-		end
-		local sp = saved.stealPos
-		if type(sp) == "table" and type(sp.x) == "number" and type(sp.y) == "number" and type(sp.z) == "number" then
-			ST.stealReturnPos = Vector3.new(sp.x, sp.y, sp.z)
-		end
-		local bs = saved.b10Spawn
-		if type(bs) == "table" and type(bs.x) == "number" and type(bs.y) == "number" and type(bs.z) == "number" then
-			ST.b10SpawnPos = Vector3.new(bs.x, bs.y, bs.z)
-		end
-	end
-end
-
 -- ===== biome =====
-local function findBiome()
-	local kw = norm(CFG.BIOME_KEYWORD)
+function H.findBiome()
+	local kw = H.norm(CFG.BIOME_KEYWORD)
 	local bestCF, bestSize, bestName, bestVol = nil, nil, nil, -1
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("Model") or d:IsA("Folder") or d:IsA("BasePart") then
-			local n = norm(d.Name)
-			if string.find(n, kw, 1, true) and not string.find(n, "ore", 1, true) and not isOwn(d) then
+			local n = H.norm(d.Name)
+			if string.find(n, kw, 1, true) and not string.find(n, "ore", 1, true) and not H.isOwn(d) then
 				local cf, size
 				if d:IsA("BasePart") then
 					cf, size = d.CFrame, d.Size
@@ -645,7 +816,7 @@ local function findBiome()
 	return bestCF, bestSize, bestName
 end
 
-local function inBiome(pos)
+function H.inBiome(pos)
 	if not (ST.biomeCF and ST.biomeSize and pos) then return false end
 	local rel = ST.biomeCF:PointToObjectSpace(pos)
 	local h = ST.biomeSize / 2
@@ -653,8 +824,8 @@ local function inBiome(pos)
 end
 
 -- ===== ESP line =====
-local function refreshRootAtt()
-	local root = getRoot()
+function H.refreshRootAtt()
+	local root = H.getRoot()
 	if not root then return nil end
 	if not ST.rootAtt or ST.rootAtt.Parent ~= root then
 		if ST.rootAtt then pcall(function() ST.rootAtt:Destroy() end) end
@@ -665,7 +836,7 @@ local function refreshRootAtt()
 	return ST.rootAtt
 end
 
-local function detachLine(e)
+function H.detachLine(e)
 	pcall(function()
 		if e.beam then e.beam:Destroy() end
 		if e.att1 then e.att1:Destroy() end
@@ -674,9 +845,9 @@ local function detachLine(e)
 	e.att1 = nil
 end
 
-local function attachLine(e)
+function H.attachLine(e)
 	if e.beam then return end
-	local ra = refreshRootAtt()
+	local ra = H.refreshRootAtt()
 	if not ra then return end
 	if not (e.part and e.part.Parent) then return end
 	local att1 = Instance.new("Attachment")
@@ -698,9 +869,9 @@ local function attachLine(e)
 	e.beam = beam
 end
 
-local function ensureLine(e)
+function H.ensureLine(e)
 	if not ST.espOn or not e.part or not e.part.Parent then return end
-	local ra = refreshRootAtt()
+	local ra = H.refreshRootAtt()
 	if not ra then return end
 	local ok = e.beam ~= nil and e.att1 ~= nil
 		and e.beam.Parent == e.part
@@ -708,14 +879,14 @@ local function ensureLine(e)
 		and e.beam.Attachment0 == ra
 		and e.beam.Attachment1 == e.att1
 	if not ok then
-		detachLine(e)
-		attachLine(e)
+		H.detachLine(e)
+		H.attachLine(e)
 	end
 	if e.beam then e.beam.Enabled = e.inRange ~= false end
 end
 
 -- ===== line cầu vồng về điểm steal =====
-local function destroyStealLine()
+function H.destroyStealLine()
 	if stealLine.grad then
 		rainbowGrads[stealLine.grad] = nil
 	end
@@ -727,16 +898,16 @@ local function destroyStealLine()
 	stealLine.part, stealLine.att1, stealLine.beam, stealLine.grad = nil, nil, nil, nil
 end
 
-local function syncStealLine()
+function H.syncStealLine()
 	if not (ST.alive and ST.uiReady and ST.stealOn and ST.returningSteal) then
-		if stealLine.beam then destroyStealLine() end
+		if stealLine.beam then H.destroyStealLine() end
 		return
 	end
-	local ra = refreshRootAtt()
+	local ra = H.refreshRootAtt()
 	if not ra then return end
 
 	if not stealLine.part or not stealLine.part.Parent then
-		destroyStealLine()
+		H.destroyStealLine()
 		local p = Instance.new("Part")
 		p.Name = "SysOreStealAnchor"
 		p.Anchored = true
@@ -776,13 +947,14 @@ local function syncStealLine()
 	end
 end
 
-local function untrack(inst)
+-- ===== track / known =====
+function H.untrack(inst)
 	local e = tracked[inst]
 	if not e then return end
 	tracked[inst] = nil
 	ST.trackedCount = ST.trackedCount - 1
 	trackedPerKey[e.ore.key] = math.max(0, (trackedPerKey[e.ore.key] or 1) - 1)
-	detachLine(e)
+	H.detachLine(e)
 	for _, g in ipairs(e.hidden or {}) do pcall(function() g.Enabled = true end) end
 	pcall(function()
 		if e.hl then e.hl:Destroy() end
@@ -790,7 +962,7 @@ local function untrack(inst)
 	end)
 end
 
-local function track(target, ore)
+function H.track(target, ore)
 	if tracked[target] or ST.trackedCount >= CFG.MAX_TRACKED then return end
 	if (trackedPerKey[ore.key] or 0) >= CFG.MAX_PER_KEY then return end
 	local p = target.Parent
@@ -799,9 +971,9 @@ local function track(target, ore)
 		p = p.Parent
 	end
 	for t in pairs(tracked) do
-		if t ~= target and t:IsDescendantOf(target) then untrack(t) end
+		if t ~= target and t:IsDescendantOf(target) then H.untrack(t) end
 	end
-	local part = getPart(target)
+	local part = H.getPart(target)
 	if not part then return end
 
 	local hl = Instance.new("Highlight")
@@ -838,98 +1010,74 @@ local function track(target, ore)
 	tracked[target] = e
 	ST.trackedCount = ST.trackedCount + 1
 	trackedPerKey[ore.key] = (trackedPerKey[ore.key] or 0) + 1
-	if ST.espOn then attachLine(e) end
+	if ST.espOn then H.attachLine(e) end
 end
 
-local function syncTracked()
+function H.syncTracked()
 	for inst, e in pairs(tracked) do
-		if not ST.espOn or not allowed(e.ore.key) then untrack(inst) end
+		if not ST.espOn or not H.allowed(e.ore.key) then H.untrack(inst) end
 	end
 	if not ST.espOn then return end
 	for inst, ore in pairs(known) do
 		if ST.trackedCount >= CFG.MAX_TRACKED then break end
-		if not tracked[inst] and allowed(ore.key) then track(inst, ore) end
+		if not tracked[inst] and H.allowed(ore.key) then H.track(inst, ore) end
 	end
 end
 
-local function isSameOre(a, b)
+function H.isSameOre(a, b)
 	if a == b then return true end
 	if a:IsDescendantOf(b) or b:IsDescendantOf(a) then return true end
-	local pa, pb = getPart(a), getPart(b)
+	local pa, pb = H.getPart(a), H.getPart(b)
 	if pa and pb and (pa.Position - pb.Position).Magnitude < CFG.ORE_DEDUPE_DIST then return true end
 	return false
 end
 
-local function alreadyKnownNearby(target, ore)
+function H.alreadyKnownNearby(target, ore)
 	for inst, o in pairs(known) do
-		if o.key == ore.key and inst ~= target and isSameOre(inst, target) then
+		if o.key == ore.key and inst ~= target and H.isSameOre(inst, target) then
 			return true
 		end
 	end
 	return false
 end
 
--- ===== thông báo quặng mới: gom trong 0.3s =====
-local pendingNew = {}
-local flushScheduled = false
-
-local function queueNewOreNotice(ore)
-	pendingNew[ore.key] = (pendingNew[ore.key] or 0) + 1
-	if flushScheduled then return end
-	flushScheduled = true
-	task.delay(0.3, function()
-		flushScheduled = false
-		local parts = {}
-		for _, o in ipairs(ORES) do
-			local n = pendingNew[o.key]
-			if n and n > 0 then
-				table.insert(parts, string.format('<font color="%s">+%d %s</font>', toHex(o.color), n, o.label))
-			end
-		end
-		pendingNew = {}
-		if #parts > 0 and UI.showNotice then
-			UI.showNotice(table.concat(parts, "  •  "))
-		end
-	end)
-end
-
-local function addKnown(target, ore, announce)
+-- Không còn thông báo "quặng mới": chỉ ghi nhận quặng.
+function H.addKnown(target, ore)
 	if known[target] then return end
-	local p = getPart(target)
-	if not (p and inBiome(p.Position)) then return end
-	if alreadyKnownNearby(target, ore) then return end
+	local p = H.getPart(target)
+	if not (p and H.inBiome(p.Position)) then return end
+	if H.alreadyKnownNearby(target, ore) then return end
 	known[target] = ore
 	knownCount[ore.key] = knownCount[ore.key] + 1
 	ST.knownTotal = ST.knownTotal + 1
-	if ST.espOn and allowed(ore.key) then
-		track(target, ore)
-		if announce then queueNewOreNotice(ore) end
+	if ST.espOn and H.allowed(ore.key) then
+		H.track(target, ore)
 	end
 end
 
-local function removeKnown(inst)
+function H.removeKnown(inst)
 	local ore = known[inst]
 	if ore then
 		known[inst] = nil
 		knownCount[ore.key] = math.max(0, knownCount[ore.key] - 1)
 		ST.knownTotal = math.max(0, ST.knownTotal - 1)
 	end
-	untrack(inst)
+	H.untrack(inst)
 end
 
 -- ===== hàng đợi quét =====
-local function enqueue(inst, mode)
-	if queued[inst] or isOwn(inst) then return end
+function H.enqueue(inst, mode)
+	if queued[inst] or H.isOwn(inst) then return end
 	queued[inst] = mode
 	ST.qTail = ST.qTail + 1
 	queue[ST.qTail] = inst
 end
 
-local function resetQueue()
+function H.resetQueue()
 	queue, queued, ST.qHead, ST.qTail = {}, {}, 1, 0
 end
 
-local function processQueue()
+function H.processQueue()
 	local n = 0
 	local budget = ST.boostOn and CFG.QUEUE_BUDGET_BOOST or CFG.QUEUE_BUDGET
 	while ST.qHead <= ST.qTail and n < budget do
@@ -937,101 +1085,57 @@ local function processQueue()
 		queue[ST.qHead] = nil
 		ST.qHead = ST.qHead + 1
 		n = n + 1
-		local mode = queued[inst]
 		queued[inst] = nil
 		if inst and inst:IsDescendantOf(workspace) then
-			local target, ore = resolveOre(inst)
+			local target, ore = H.resolveOre(inst)
 			if target and ore and not known[target] and target:IsDescendantOf(workspace) then
-				addKnown(target, ore, mode == "live" and ST.scanDone)
+				H.addKnown(target, ore)
 			end
 		end
 	end
 	if ST.qHead > ST.qTail then
-		resetQueue()
+		H.resetQueue()
 		if ST.espOn and not ST.scanDone then ST.scanDone = true end
 	end
 end
 
-local function enqueueWorkspace(mode)
+function H.enqueueWorkspace(mode)
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("BasePart") or d:IsA("Model") or d:IsA("BillboardGui") then
-			enqueue(d, mode)
+			H.enqueue(d, mode)
 		end
 	end
 end
 
-local function startESP()
+function H.startESP()
 	ST.espOn = true
 	ST.scanDone = false
 	ST.statusText = "đang quét"
-	resetQueue()
-	enqueueWorkspace("scan")
+	H.resetQueue()
+	H.enqueueWorkspace("scan")
 end
 
-local function stopESP()
+function H.stopESP()
 	ST.espOn = false
 	ST.scanDone = false
 	ST.statusText = "tắt"
-	resetQueue()
-	for inst in pairs(tracked) do untrack(inst) end
+	H.resetQueue()
+	for inst in pairs(tracked) do H.untrack(inst) end
 	known, ST.knownTotal = {}, 0
 	for k in pairs(knownCount) do knownCount[k] = 0 end
-	pendingNew = {}
 end
 
-table.insert(conns, workspace.DescendantAdded:Connect(function(inst)
-	if ST.alive and ST.uiReady and ST.espOn then enqueue(inst, "live") end
-end))
-
-table.insert(conns, workspace.DescendantRemoving:Connect(function(inst)
-	if known[inst] or tracked[inst] then removeKnown(inst) end
-end))
-
-table.insert(conns, S.RunService.Heartbeat:Connect(function()
-	if ST.alive and ST.uiReady and ST.espOn then processQueue() end
-end))
-
-task.spawn(function()
-	while ST.alive do
-		task.wait(CFG.RESCAN_INTERVAL)
-		if ST.uiReady and ST.espOn and ST.qHead > ST.qTail then enqueueWorkspace("scan") end
-	end
-end)
-
-task.spawn(function()
-	while ST.alive do
-		task.wait(2)
-		if ST.uiReady then
-			for inst in pairs(known) do
-				if not inst:IsDescendantOf(workspace) then removeKnown(inst) end
-			end
-		end
-	end
-end)
-
-task.spawn(function()
-	while ST.alive do
-		if ST.uiReady then
-			local cf, size, name = findBiome()
-			local wasNil = ST.biomeCF == nil
-			ST.biomeCF, ST.biomeSize, ST.biomeName = cf, size, name
-			if wasNil and cf and ST.espOn then enqueueWorkspace("scan") end
-		end
-		task.wait(CFG.BIOME_SCAN_INTERVAL)
-	end
-end)
-
--- ===== hop server =====
-local function httpGet(url)
+-- ===== hop server + nút hop =====
+function H.httpGet(url)
 	local req = request or http_request or (syn and syn.request)
 	if typeof(req) ~= "function" then return nil end
 	local ok, res = pcall(req, {Url = url, Method = "GET"})
 	return (ok and type(res) == "table" and res.Body) or nil
 end
 
-local function findLowServer()
+function H.findLowServer()
 	local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
-	local body = httpGet(url)
+	local body = H.httpGet(url)
 	if not body then return nil, "không gọi được API server" end
 	local ok, data = pcall(function() return S.HttpService:JSONDecode(body) end)
 	if not ok or type(data) ~= "table" or type(data.data) ~= "table" then return nil, "API server lỗi" end
@@ -1047,54 +1151,62 @@ local function findLowServer()
 	return best
 end
 
-local function hopServer()
+function H.hopSetState(s)
+	if UI.hopSet then UI.hopSet(s) end
+end
+
+function H.hopServer()
 	if not ST.uiReady or ST.hopping or os.clock() - ST.lastHopAt < CFG.HOP_COOLDOWN then return end
 	ST.hopping = true
 	ST.lastHopAt = os.clock()
 	local prevStatus = ST.statusText
+	H.hopSetState("busy")
 	task.spawn(function()
 		ST.statusText = "đang tìm sever…"
-		if UI.notifyStatus then UI.notifyStatus("đang tìm sever…", Color3.fromRGB(160, 210, 255)) end
-		local id, err = findLowServer()
+		if UI.notifyStatus then UI.notifyStatus("đang tìm server…", Color3.fromRGB(160, 210, 255)) end
+		local id, err = H.findLowServer()
 		if not id then
 			ST.statusText = err
 			if UI.notifyStatus then UI.notifyStatus(err, Color3.fromRGB(255, 110, 110)) end
 			task.delay(1.5, function() if not ST.hopping then ST.statusText = prevStatus end end)
 			ST.hopping = false
+			H.hopSetState("idle")
 			return
 		end
 		ST.statusText = "đã thấy!"
-		if UI.notifyStatus then UI.notifyStatus("đã thấy!", Color3.fromRGB(70, 210, 130)) end
+		if UI.notifyStatus then UI.notifyStatus("đã thấy server!", Color3.fromRGB(70, 210, 130)) end
 		task.wait(0.5)
 		ST.statusText = "đang chuyển…"
-		if UI.notifyStatus then UI.notifyStatus("đang chuyển…", Color3.fromRGB(255, 195, 70)) end
+		if UI.notifyStatus then UI.notifyStatus("đang chuyển server…", Color3.fromRGB(255, 195, 70)) end
+		H.hopSetState("ok")
 		local ok = pcall(function() S.TeleportService:TeleportToPlaceInstance(game.PlaceId, id, LocalPlayer) end)
 		if not ok then
 			ST.statusText = "teleport lỗi"
 			if UI.notifyStatus then UI.notifyStatus("teleport lỗi", Color3.fromRGB(255, 110, 110)) end
 			ST.hopping = false
+			H.hopSetState("idle")
 		end
 	end)
 end
 
 -- ===== auto pickaxe =====
-local function isPickaxe(t)
+function H.isPickaxe(t)
 	if not t:IsA("Tool") then return false end
 	local n = string.lower(t.Name)
 	return string.find(n, "pick", 1, true) ~= nil or string.find(n, "cuốc", 1, true) ~= nil
 end
 
-local function getPickaxe()
+function H.getPickaxe()
 	local char = LocalPlayer.Character
 	local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
 	if char then
 		for _, t in ipairs(char:GetChildren()) do
-			if isPickaxe(t) then return t end
+			if H.isPickaxe(t) then return t end
 		end
 	end
 	if backpack then
 		for _, t in ipairs(backpack:GetChildren()) do
-			if isPickaxe(t) then return t end
+			if H.isPickaxe(t) then return t end
 		end
 		for _, t in ipairs(backpack:GetChildren()) do
 			if t:IsA("Tool") then return t end
@@ -1103,48 +1215,8 @@ local function getPickaxe()
 	return nil
 end
 
-task.spawn(function()
-	while ST.alive do
-		task.wait(CFG.EQUIP_INTERVAL)
-		if ST.uiReady and ST.autoEquipOn and not ST.returningSteal and not ST.dropRec.active then
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 and not char:FindFirstChildOfClass("Tool") then
-				local pick = getPickaxe()
-				if pick then pcall(function() hum:EquipTool(pick) end) end
-			end
-		end
-	end
-end)
-
--- ===== anti AFK =====
-table.insert(conns, LocalPlayer.Idled:Connect(function()
-	if not (ST.alive and antiAfkOn) then return end
-	pcall(function()
-		S.VirtualUser:CaptureController()
-		S.VirtualUser:ClickButton2(Vector2.new())
-	end)
-end))
-
-task.spawn(function()
-	while ST.alive do
-		task.wait(CFG.AFK_INTERVAL)
-		if ST.uiReady and antiAfkOn and not ST.returningSteal and not ST.walkOn and not ST.b10Phase then
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 then
-				pcall(function() hum.Jump = true end)
-			end
-			pcall(function()
-				S.VirtualUser:CaptureController()
-				S.VirtualUser:ClickButton2(Vector2.new())
-			end)
-		end
-	end
-end)
-
--- ===== nhảy qua vật thấp (chỉ dùng cho steal và biome 10) =====
-local function forceJump(hum)
+-- ===== nhảy, steal, prompt =====
+function H.forceJump(hum)
 	if not hum then return end
 	local now = os.clock()
 	if now - ST.lastJumpAt < 0.4 then return end
@@ -1153,8 +1225,7 @@ local function forceJump(hum)
 	pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
 end
 
--- ===== auto steal + instant prompt =====
-local function applyInstantPrompt(prompt)
+function H.applyInstantPrompt(prompt)
 	if not (prompt and prompt:IsA("ProximityPrompt")) then return end
 	if ST.uiReady and ST.stealOn then
 		if savedPromptHold[prompt] == nil then
@@ -1170,15 +1241,15 @@ local function applyInstantPrompt(prompt)
 	end
 end
 
-local function refreshAllPrompts()
+function H.refreshAllPrompts()
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("ProximityPrompt") then
-			applyInstantPrompt(d)
+			H.applyInstantPrompt(d)
 		end
 	end
 end
 
-local function snapshotExistingTools()
+function H.snapshotExistingTools()
 	table.clear(seenTools)
 	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
 	if bp then
@@ -1194,11 +1265,11 @@ local function snapshotExistingTools()
 	end
 end
 
-local function triggerStealReturn(reason)
+function H.triggerStealReturn(reason)
 	if not (ST.alive and ST.uiReady and ST.stealOn) then return end
 	local now = os.clock()
 	if now - ST.lastStealTriggerAt < CFG.STEAL_COOLDOWN then return end
-	local root = getRoot()
+	local root = H.getRoot()
 	if not root then return end
 	if (root.Position - ST.stealReturnPos).Magnitude <= CFG.STEAL_REACH then return end
 
@@ -1207,23 +1278,21 @@ local function triggerStealReturn(reason)
 	ST.stealStartedAt = now
 	ST.stealMove = {stuckT = 0, lastPos = nil}
 	ST.walkTarget = nil
-	ST.walkSidestepUntil = 0
-	ST.walkSidestepGoal = nil
-	syncStealLine()
+	H.syncStealLine()
 	if UI.notifyStatus then
 		UI.notifyStatus("Pick Up xong (" .. (reason or "Steal") .. ") → chạy về", Color3.fromRGB(70, 210, 130))
 	end
 end
 
-local function onPickedUpItem(tool, reason)
+function H.onPickedUpItem(tool, reason)
 	if not (ST.alive and ST.uiReady and ST.stealOn) then return end
 	if not tool or not tool:IsA("Tool") then return end
-	if seenTools[tool] or isPickaxe(tool) then return end
+	if seenTools[tool] or H.isPickaxe(tool) then return end
 	seenTools[tool] = true
-	triggerStealReturn(reason or tool.Name)
+	H.triggerStealReturn(reason or tool.Name)
 end
 
-local function bindContainerTools(container)
+function H.bindContainerTools(container)
 	if not container then return end
 	for _, child in ipairs(container:GetChildren()) do
 		if child:IsA("Tool") then seenTools[child] = true end
@@ -1232,7 +1301,7 @@ local function bindContainerTools(container)
 		if child:IsA("Tool") then
 			task.defer(function()
 				if ST.alive and ST.uiReady and ST.stealOn and child.Parent and (child.Parent == LocalPlayer.Character or child.Parent == LocalPlayer:FindFirstChildOfClass("Backpack")) then
-					onPickedUpItem(child, "Đã nhận đồ")
+					H.onPickedUpItem(child, "Đã nhận đồ")
 				else
 					seenTools[child] = true
 				end
@@ -1241,68 +1310,28 @@ local function bindContainerTools(container)
 	end))
 end
 
-local function stopStealReturn(finished)
+function H.stopStealReturn(finished)
 	ST.returningSteal = false
-	destroyStealLine()
+	H.destroyStealLine()
 	if finished and UI.notifyStatus then
-		UI.notifyStatus("Đã về vị trí — tiếp tục farm/chờ quặng", Color3.fromRGB(160, 210, 255))
+		UI.notifyStatus("Đã về vị trí — tiếp tục farm", Color3.fromRGB(160, 210, 255))
 	end
 end
 
-local function setStealEnabled(on)
+function H.setStealEnabled(on)
 	ST.stealOn = on
 	ST.dropRec.active = false
 	ST.heldName = nil
-	refreshAllPrompts()
+	H.refreshAllPrompts()
 	if on then
-		if ST.uiReady then snapshotExistingTools() end
+		if ST.uiReady then H.snapshotExistingTools() end
 	else
-		stopStealReturn(false)
+		H.stopStealReturn(false)
 	end
-	saveConfig()
+	H.saveConfig()
 end
 
-bindContainerTools(LocalPlayer:FindFirstChildOfClass("Backpack"))
-if LocalPlayer.Character then bindContainerTools(LocalPlayer.Character) end
-table.insert(conns, LocalPlayer.CharacterAdded:Connect(function(char)
-	bindContainerTools(char)
-end))
-
-table.insert(conns, workspace.DescendantAdded:Connect(function(inst)
-	if ST.alive and ST.uiReady and inst:IsA("ProximityPrompt") and ST.stealOn then
-		applyInstantPrompt(inst)
-	end
-end))
-
-table.insert(conns, S.ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
-	if player == LocalPlayer and ST.alive and ST.uiReady and ST.stealOn then
-		local actionText = prompt and prompt.ActionText or "Pick Up"
-		task.delay(0.12, function()
-			if ST.alive and ST.uiReady and ST.stealOn then
-				triggerStealReturn(actionText)
-			end
-		end)
-	end
-end))
-
-table.insert(conns, S.UIS.InputBegan:Connect(function(input, gp)
-	if gp or not (ST.alive and ST.uiReady and ST.stealOn) then return end
-	if input.KeyCode == Enum.KeyCode.E then
-		refreshAllPrompts()
-	end
-end))
-
-task.spawn(function()
-	while ST.alive do
-		task.wait(0.35)
-		if ST.uiReady and ST.stealOn then
-			refreshAllPrompts()
-		end
-	end
-end)
-
--- ===== đi thẳng tới đích =====
-local function directMove(hum, root, goal, mv, canJump)
+function H.directMove(hum, root, goal, mv, canJump)
 	if mv.lastPos and (root.Position - mv.lastPos).Magnitude < 0.4 then
 		mv.stuckT = mv.stuckT + 0.2
 	else
@@ -1310,280 +1339,184 @@ local function directMove(hum, root, goal, mv, canJump)
 	end
 	mv.lastPos = root.Position
 	if canJump and mv.stuckT >= CFG.DIRECT_STUCK_TIME then
-		forceJump(hum)
+		H.forceJump(hum)
 		mv.stuckT = 0
 	end
 	hum:MoveTo(goal)
 end
 
--- ===== tự nhặt lại trứng bị rơi =====
-do
-	local function charHoldsName(name)
-		if not name then return false end
-		local char = LocalPlayer.Character
-		local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-		if char and char:FindFirstChild(name) then return true end
-		if bp and bp:FindFirstChild(name) then return true end
-		return false
-	end
+-- ===== nhặt lại trứng rơi =====
+function H.charHoldsName(name)
+	if not name then return false end
+	local char = LocalPlayer.Character
+	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+	if char and char:FindFirstChild(name) then return true end
+	if bp and bp:FindFirstChild(name) then return true end
+	return false
+end
 
-	local function findEggOnGround(name, near, radius)
-		local best, bestD = nil, radius
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if d.Name == name and not isOwn(d) and (d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart")) then
-				local h = d:IsA("BasePart") and d or d:FindFirstChild("Handle", true)
-				if h and h:IsA("BasePart") then
-					local dist = (h.Position - near).Magnitude
-					if dist <= bestD then best, bestD = h, dist end
-				end
-			end
-		end
-		return best
-	end
-
-	local function tryFirePromptNear(name, pos)
-		if typeof(fireproximityprompt) ~= "function" then return end
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and d.Parent and d.Parent:IsA("BasePart") then
-				if (d.Parent.Position - pos).Magnitude <= CFG.DROP_REACH + 4
-					and string.find(d.Parent:GetFullName(), name, 1, true) then
-					pcall(fireproximityprompt, d)
-				end
+function H.findEggOnGround(name, near, radius)
+	local best, bestD = nil, radius
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d.Name == name and not H.isOwn(d) and (d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart")) then
+			local h = d:IsA("BasePart") and d or d:FindFirstChild("Handle", true)
+			if h and h:IsA("BasePart") then
+				local dist = (h.Position - near).Magnitude
+				if dist <= bestD then best, bestD = h, dist end
 			end
 		end
 	end
+	return best
+end
 
-	local function finishDropRecovery(msg, col)
-		ST.dropRec.active = false
-		ST.dropRec.name = nil
-		ST.dropRec.pos = nil
-		if UI.notifyStatus then UI.notifyStatus(msg, col) end
+function H.tryFirePromptNear(name, pos)
+	if typeof(fireproximityprompt) ~= "function" then return end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.Parent and d.Parent:IsA("BasePart") then
+			if (d.Parent.Position - pos).Magnitude <= CFG.DROP_REACH + 4
+				and string.find(d.Parent:GetFullName(), name, 1, true) then
+				pcall(fireproximityprompt, d)
+			end
+		end
 	end
+end
 
-	-- vòng quét: ghi nhớ trứng đang cầm và phát hiện khi nó rơi
-	task.spawn(function()
-		while ST.alive do
-			task.wait(0.3)
-			if ST.uiReady and ST.stealOn and not ST.dropRec.active then
-				local char = LocalPlayer.Character
-				local root = char and char:FindFirstChild("HumanoidRootPart")
-				local held = char and char:FindFirstChildOfClass("Tool")
-				if held and not isPickaxe(held) then
-					ST.heldName = held.Name
-					if root then ST.heldPos = root.Position end
-				elseif ST.heldName and not charHoldsName(ST.heldName) then
-					local h = findEggOnGround(ST.heldName, ST.heldPos or (root and root.Position) or Vector3.new(), 200)
-					if h then
-						ST.dropRec.active = true
-						ST.dropRec.name = ST.heldName
-						ST.dropRec.pos = h.Position
-						ST.dropRec.startedAt = os.clock()
-						ST.dropRec.missing = 0
-						ST.dropRec.mv = {stuckT = 0, lastPos = nil}
-						ST.returningSteal = false
-						ST.walkTarget = nil
-						destroyStealLine()
-						if UI.notifyStatus then
-							UI.notifyStatus("trứng rơi (" .. ST.heldName .. ") → quay lại nhặt", Color3.fromRGB(255, 195, 70))
-						end
-					end
-				end
-			end
-		end
-	end)
-
-	-- vòng nhặt: chạy liên tục, không phụ thuộc vòng farm
-	task.spawn(function()
-		while ST.alive do
-			task.wait(0.2)
-			local rec = ST.dropRec
-			if ST.uiReady and ST.stealOn and rec.active then
-				local char = LocalPlayer.Character
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				local root = char and char:FindFirstChild("HumanoidRootPart")
-
-				if charHoldsName(rec.name) then
-					finishDropRecovery("đã nhặt lại trứng", Color3.fromRGB(70, 210, 130))
-					ST.heldName = rec.name
-					triggerStealReturn("nhặt lại")
-				elseif hum and root then
-					local st = hum:GetState()
-					local ragdolled = hum.PlatformStand
-						or st == Enum.HumanoidStateType.Ragdoll
-						or st == Enum.HumanoidStateType.FallingDown
-					if ragdolled or hum.Health <= 0 then
-						rec.startedAt = os.clock()
-					elseif os.clock() - rec.startedAt >= CFG.DROP_RECOVER_TIMEOUT then
-						finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
-					else
-						local h = findEggOnGround(rec.name, root.Position, 200)
-						if h then
-							rec.pos = h.Position
-							rec.missing = 0
-							if (root.Position - h.Position).Magnitude <= CFG.DROP_REACH then
-								hum:MoveTo(h.Position)
-								tryFirePromptNear(rec.name, h.Position)
-							else
-								directMove(hum, root, h.Position, rec.mv, true)
-							end
-						else
-							rec.missing = (rec.missing or 0) + 1
-							if rec.missing >= 15 then
-								finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
-							end
-						end
-					end
-				end
-			end
-		end
-	end)
+function H.finishDropRecovery(msg, col)
+	ST.dropRec.active = false
+	ST.dropRec.name = nil
+	ST.dropRec.pos = nil
+	if UI.notifyStatus then UI.notifyStatus(msg, col) end
 end
 
 -- ===== FPS Booster =====
--- Giảm chất lượng đồ họa, tắt bóng và hiệu ứng hạt của map, giới hạn FPS.
--- Không đụng tới object của script (tên bắt đầu bằng SysOre). Tắt thì khôi phục giá trị gốc.
-do
-	local BOOST = {
-		savedQuality = nil,
-		savedShadows = nil,
-		savedDecoration = nil,
-		savedEffects = {},
-		savedCast = {},
-		conn = nil,
-	}
+H.BOOST = {savedQuality = nil, savedShadows = nil, savedDecoration = nil, savedEffects = {}, savedCast = {}, conn = nil}
+H.BOOST_EFFECT_CLASSES = {"ParticleEmitter", "Trail", "Smoke", "Fire", "Sparkles"}
 
-	local BOOST_EFFECT_CLASSES = {"ParticleEmitter", "Trail", "Smoke", "Fire", "Sparkles"}
-
-	local function isBoostEffect(inst)
-		for _, c in ipairs(BOOST_EFFECT_CLASSES) do
-			if inst:IsA(c) then return true end
-		end
-		return false
+function H.isBoostEffect(inst)
+	for _, c in ipairs(H.BOOST_EFFECT_CLASSES) do
+		if inst:IsA(c) then return true end
 	end
+	return false
+end
 
-	local function boostOne(inst)
-		if isOwn(inst) then return end
-		if isBoostEffect(inst) then
-			if BOOST.savedEffects[inst] == nil then
-				BOOST.savedEffects[inst] = inst.Enabled
-			end
-			pcall(function() inst.Enabled = false end)
-		elseif inst:IsA("BasePart") then
-			if BOOST.savedCast[inst] == nil then
-				BOOST.savedCast[inst] = inst.CastShadow
-			end
-			pcall(function() inst.CastShadow = false end)
+function H.boostOne(inst)
+	if H.isOwn(inst) then return end
+	if H.isBoostEffect(inst) then
+		if H.BOOST.savedEffects[inst] == nil then
+			H.BOOST.savedEffects[inst] = inst.Enabled
 		end
+		pcall(function() inst.Enabled = false end)
+	elseif inst:IsA("BasePart") then
+		if H.BOOST.savedCast[inst] == nil then
+			H.BOOST.savedCast[inst] = inst.CastShadow
+		end
+		pcall(function() inst.CastShadow = false end)
 	end
+end
 
-	local function boostApplyAll()
-		local count = 0
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if not ST.boostOn then return end
-			boostOne(d)
-			count = count + 1
-			if count % 400 == 0 then task.wait() end
-		end
+function H.boostApplyAll()
+	local count = 0
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if not ST.boostOn then return end
+		H.boostOne(d)
+		count = count + 1
+		if count % 400 == 0 then task.wait() end
 	end
+end
 
-	local function boostRestoreAll()
-		for inst, was in pairs(BOOST.savedEffects) do
-			if inst.Parent then pcall(function() inst.Enabled = was end) end
-		end
-		for inst, was in pairs(BOOST.savedCast) do
-			if inst.Parent then pcall(function() inst.CastShadow = was end) end
-		end
-		BOOST.savedEffects, BOOST.savedCast = {}, {}
+function H.boostRestoreAll()
+	for inst, was in pairs(H.BOOST.savedEffects) do
+		if inst.Parent then pcall(function() inst.Enabled = was end) end
 	end
-
-	local function boostSetGraphics(on)
-		pcall(function()
-			local r = settings().Rendering
-			if on then
-				if BOOST.savedQuality == nil then BOOST.savedQuality = r.QualityLevel end
-				r.QualityLevel = Enum.QualityLevel.Level01
-			elseif BOOST.savedQuality ~= nil then
-				r.QualityLevel = BOOST.savedQuality
-				BOOST.savedQuality = nil
-			end
-		end)
-		pcall(function()
-			local L = S.Lighting
-			if on then
-				if BOOST.savedShadows == nil then BOOST.savedShadows = L.GlobalShadows end
-				L.GlobalShadows = false
-			elseif BOOST.savedShadows ~= nil then
-				L.GlobalShadows = BOOST.savedShadows
-				BOOST.savedShadows = nil
-			end
-		end)
-		pcall(function()
-			local t = workspace.Terrain
-			if on then
-				if BOOST.savedDecoration == nil then BOOST.savedDecoration = t.Decoration end
-				t.Decoration = false
-			elseif BOOST.savedDecoration ~= nil then
-				t.Decoration = BOOST.savedDecoration
-				BOOST.savedDecoration = nil
-			end
-		end)
+	for inst, was in pairs(H.BOOST.savedCast) do
+		if inst.Parent then pcall(function() inst.CastShadow = was end) end
 	end
+	H.BOOST.savedEffects, H.BOOST.savedCast = {}, {}
+end
 
-	-- applyBoost không lưu config, dùng khi thoát script
-	local function applyBoost(on)
-		ST.boostOn = on
-		if BOOST.conn then
-			BOOST.conn:Disconnect()
-			BOOST.conn = nil
-		end
-		boostSetGraphics(on)
+function H.boostSetGraphics(on)
+	pcall(function()
+		local r = settings().Rendering
 		if on then
-			if typeof(setfpscap) == "function" then pcall(setfpscap, CFG.BOOST_FPS_CAP) end
-			BOOST.conn = workspace.DescendantAdded:Connect(function(inst)
-				if ST.boostOn then boostOne(inst) end
-			end)
-			task.spawn(boostApplyAll)
+			if H.BOOST.savedQuality == nil then H.BOOST.savedQuality = r.QualityLevel end
+			r.QualityLevel = Enum.QualityLevel.Level01
+		elseif H.BOOST.savedQuality ~= nil then
+			r.QualityLevel = H.BOOST.savedQuality
+			H.BOOST.savedQuality = nil
+		end
+	end)
+	pcall(function()
+		local L = S.Lighting
+		if on then
+			if H.BOOST.savedShadows == nil then H.BOOST.savedShadows = L.GlobalShadows end
+			L.GlobalShadows = false
+		elseif H.BOOST.savedShadows ~= nil then
+			L.GlobalShadows = H.BOOST.savedShadows
+			H.BOOST.savedShadows = nil
+		end
+	end)
+	pcall(function()
+		local t = workspace.Terrain
+		if on then
+			if H.BOOST.savedDecoration == nil then H.BOOST.savedDecoration = t.Decoration end
+			t.Decoration = false
+		elseif H.BOOST.savedDecoration ~= nil then
+			t.Decoration = H.BOOST.savedDecoration
+			H.BOOST.savedDecoration = nil
+		end
+	end)
+end
+
+function H.applyBoost(on)
+	ST.boostOn = on
+	if H.BOOST.conn then
+		H.BOOST.conn:Disconnect()
+		H.BOOST.conn = nil
+	end
+	H.boostSetGraphics(on)
+	if on then
+		if typeof(setfpscap) == "function" then pcall(setfpscap, CFG.BOOST_FPS_CAP) end
+		H.BOOST.conn = workspace.DescendantAdded:Connect(function(inst)
+			if ST.boostOn then H.boostOne(inst) end
+		end)
+		task.spawn(H.boostApplyAll)
+	else
+		H.boostRestoreAll()
+		if typeof(setfpscap) == "function" then pcall(setfpscap, 0) end
+	end
+end
+
+function H.setBoost(on)
+	H.applyBoost(on)
+	if UI.notifyStatus then
+		if on then
+			UI.notifyStatus("FPS booster: bật", Color3.fromRGB(70, 210, 130))
 		else
-			boostRestoreAll()
-			if typeof(setfpscap) == "function" then pcall(setfpscap, 0) end
+			UI.notifyStatus("FPS booster: tắt", Color3.fromRGB(255, 195, 70))
 		end
 	end
-
-	local function setBoost(on)
-		applyBoost(on)
-		if UI.notifyStatus then
-			if on then
-				UI.notifyStatus("FPS booster: bật", Color3.fromRGB(70, 210, 130))
-			else
-				UI.notifyStatus("FPS booster: tắt", Color3.fromRGB(255, 195, 70))
-			end
-		end
-		saveConfig()
-	end
-
-	UI.applyBoost = applyBoost
-	UI.setBoost = setBoost
+	H.saveConfig()
 end
 
 -- ===== auto farm ore + chỗ đợi quặng =====
-local function eligible(e)
+function H.eligible(e)
 	return e and e.part and e.part.Parent and e.inRange ~= false and e.beam ~= nil
 end
 
-local function inEspRange(part)
-	local root = getRoot()
+function H.inEspRange(part)
+	local root = H.getRoot()
 	return (root and part) and ((root.Position - part.Position).Magnitude <= ST.maxDist) or false
 end
 
-local function pickBestOre()
-	local root = getRoot()
+function H.pickBestOre()
+	local root = H.getRoot()
 	if not root then return nil end
 	local now = os.clock()
 	local best, bestRank, bestD = nil, math.huge, math.huge
 	for inst, e in pairs(tracked) do
 		local skipUntil = walkSkip[inst]
-		if inst:IsDescendantOf(workspace) and eligible(e) and inEspRange(e.part) and (not skipUntil or skipUntil < now) then
-			local rank = oreRank(e.ore.key)
+		if inst:IsDescendantOf(workspace) and H.eligible(e) and H.inEspRange(e.part) and (not skipUntil or skipUntil < now) then
+			local rank = H.oreRank(e.ore.key)
 			local d = (root.Position - e.part.Position).Magnitude
 			if rank < bestRank or (rank == bestRank and d < bestD) then
 				best, bestRank, bestD = inst, rank, d
@@ -1593,53 +1526,283 @@ local function pickBestOre()
 	return best
 end
 
-local function stopWalking()
+function H.stopWalking()
 	ST.walkTarget, ST.walkAge = nil, 0
-	ST.walkSidestepUntil, ST.walkSidestepGoal = 0, nil
 	ST.walkMove = {stuckT = 0, lastPos = nil}
 	ST.waitMove = {stuckT = 0, lastPos = nil}
-	local hum, root = getHum(), getRoot()
+	local hum, root = H.getHum(), H.getRoot()
 	if hum and root then hum:MoveTo(root.Position) end
 end
 
--- ===== auto biome 10 =====
-local function resetB10Movement()
-	ST.b10Move = {stuckT = 0, lastPos = nil}
-	ST.b10Run = false
+function H.setWaitPos(v)
+	ST.waitPos = v
+	if UI.waitLbl then
+		UI.waitLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
+	end
+	H.saveConfig()
 end
 
-cancelBiome10 = function(msg)
+-- ===== auto biome 10 =====
+function H.resetB10Movement()
+	ST.b10Move = {stuckT = 0, lastPos = nil}
+end
+
+function H.cancelBiome10(msg)
 	ST.b10Phase = nil
-	resetB10Movement()
-	local hum, root = getHum(), getRoot()
+	H.resetB10Movement()
+	local hum, root = H.getHum(), H.getRoot()
 	if hum and root then hum:MoveTo(root.Position) end
 	if msg and UI.notifyStatus then UI.notifyStatus(msg, Color3.fromRGB(255, 195, 70)) end
 end
 
-local function runBiome10(hum, root)
+function H.runBiome10(hum, root)
 	local flat = Vector3.new(CFG.B10_WAYPOINT.X - root.Position.X, 0, CFG.B10_WAYPOINT.Z - root.Position.Z).Magnitude
 	if flat <= CFG.B10_REACH then
 		ST.b10Phase = nil
-		resetB10Movement()
+		H.resetB10Movement()
 		hum:MoveTo(root.Position)
 		if UI.notifyStatus then
 			UI.notifyStatus("auto biome 10: xong, chuyển sang farm ore", Color3.fromRGB(160, 210, 255))
 		end
 		return
 	end
-	directMove(hum, root, CFG.B10_WAYPOINT, ST.b10Move, true)
+	H.directMove(hum, root, CFG.B10_WAYPOINT, ST.b10Move, true)
 end
+
+function H.setB10Spawn(v)
+	ST.b10SpawnPos = v
+	ST.b10Inside = false
+	if UI.spawnLbl then
+		UI.spawnLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
+	end
+	H.saveConfig()
+end
+
+-- ===== reconnect =====
+function H.rejoinLoop()
+	if ST.reconnecting then return end
+	ST.reconnecting = true
+	task.spawn(function()
+		task.wait(CFG.RECON_FIRST_DELAY)
+		while ST.alive and ST.reconOn do
+			local ok = pcall(function()
+				S.TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+			end)
+			if not ok then
+				ok = pcall(function()
+					S.TeleportService:Teleport(game.PlaceId, LocalPlayer)
+				end)
+			end
+			if ok then break end
+			task.wait(CFG.RECON_RETRY_DELAY)
+		end
+		ST.reconnecting = false
+	end)
+end
+
+-- ===== Quick Key helper =====
+function H.refreshQuickBarVis()
+	if not UI.quickBar then return end
+	local count = H.pinnedCount()
+	UI.quickBar.Visible = ST.uiReady and (count > 0)
+	if count > 0 then
+		UI.quickBar.Size = UDim2.fromOffset(174, count * 50 - 8)
+	end
+end
+
+function H.placeQuickBar()
+	if not UI.quickBar then return end
+	local vp = H.getViewport()
+	UI.quickBar.Position = UDim2.fromOffset(10, math.floor(vp.Y * 0.32))
+end
+
+-- ===== nạp config đã lưu =====
+do
+	ST.reconnectedRun = H.checkReconnectRun()
+
+	local saved = H.loadConfig()
+	if saved then
+		local ORE_KEYS = {}
+		for _, o in ipairs(ORES) do ORE_KEYS[o.key] = true end
+		if type(saved.order) == "table" then
+			local seen, order = {}, {}
+			for _, k in ipairs(saved.order) do
+				if ORE_KEYS[k] and not seen[k] then
+					seen[k] = true
+					table.insert(order, k)
+				end
+			end
+			for _, o in ipairs(ORES) do
+				if not seen[o.key] then table.insert(order, o.key) end
+			end
+			oreOrder = order
+		end
+		if type(saved.priority) == "table" then
+			for k, v in pairs(saved.priority) do
+				if ORE_KEYS[k] and v == true then priority[k] = true end
+			end
+		end
+		if type(saved.scale) == "number" then ST.espScale = math.clamp(saved.scale, CFG.SIZE_MIN, CFG.SIZE_MAX) end
+		if type(saved.dist) == "number" then ST.maxDist = math.clamp(saved.dist, CFG.DIST_MIN, CFG.DIST_MAX) end
+		if type(saved.auto) == "boolean" then ST.autoEquipOn = saved.auto end
+		if type(saved.swing) == "boolean" then ST.swingOn = saved.swing end
+		if type(saved.biome10) == "boolean" then ST.b10On = saved.biome10 end
+		if type(saved.afk) == "boolean" then ST.afkOn = saved.afk end
+		if type(saved.reconnect) == "boolean" then ST.reconOn = saved.reconnect end
+		ST.wantEsp = saved.esp == true
+		ST.wantWalk = saved.walk == true
+		ST.wantSteal = saved.steal == true
+		ST.wantBoost = saved.boost == true
+		if type(saved.pins) == "table" then
+			for _, id in ipairs(saved.pins) do
+				if type(id) == "string" then table.insert(ST.wantPins, id) end
+			end
+		end
+		local w = saved.wait
+		if type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and type(w.z) == "number" then
+			ST.waitPos = Vector3.new(w.x, w.y, w.z)
+		end
+		local sp = saved.stealPos
+		if type(sp) == "table" and type(sp.x) == "number" and type(sp.y) == "number" and type(sp.z) == "number" then
+			ST.stealReturnPos = Vector3.new(sp.x, sp.y, sp.z)
+		end
+		local bs = saved.b10Spawn
+		if type(bs) == "table" and type(bs.x) == "number" and type(bs.y) == "number" and type(bs.z) == "number" then
+			ST.b10SpawnPos = Vector3.new(bs.x, bs.y, bs.z)
+		end
+	end
+end
+
+-- ===== vòng quét ESP và sự kiện nền =====
+table.insert(conns, workspace.DescendantAdded:Connect(function(inst)
+	if ST.alive and ST.uiReady and ST.espOn then H.enqueue(inst, "live") end
+end))
+
+table.insert(conns, workspace.DescendantRemoving:Connect(function(inst)
+	if known[inst] or tracked[inst] then H.removeKnown(inst) end
+end))
+
+table.insert(conns, S.RunService.Heartbeat:Connect(function()
+	if ST.alive and ST.uiReady and ST.espOn then H.processQueue() end
+end))
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(CFG.RESCAN_INTERVAL)
+		if ST.uiReady and ST.espOn and ST.qHead > ST.qTail then H.enqueueWorkspace("scan") end
+	end
+end)
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(2)
+		if ST.uiReady then
+			for inst in pairs(known) do
+				if not inst:IsDescendantOf(workspace) then H.removeKnown(inst) end
+			end
+		end
+	end
+end)
+
+task.spawn(function()
+	while ST.alive do
+		if ST.uiReady then
+			local cf, size, name = H.findBiome()
+			local wasNil = ST.biomeCF == nil
+			ST.biomeCF, ST.biomeSize, ST.biomeName = cf, size, name
+			if wasNil and cf and ST.espOn then H.enqueueWorkspace("scan") end
+		end
+		task.wait(CFG.BIOME_SCAN_INTERVAL)
+	end
+end)
+
+H.bindContainerTools(LocalPlayer:FindFirstChildOfClass("Backpack"))
+if LocalPlayer.Character then H.bindContainerTools(LocalPlayer.Character) end
+table.insert(conns, LocalPlayer.CharacterAdded:Connect(function(char)
+	H.bindContainerTools(char)
+end))
+
+table.insert(conns, workspace.DescendantAdded:Connect(function(inst)
+	if ST.alive and ST.uiReady and inst:IsA("ProximityPrompt") and ST.stealOn then
+		H.applyInstantPrompt(inst)
+	end
+end))
+
+table.insert(conns, S.ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
+	if player == LocalPlayer and ST.alive and ST.uiReady and ST.stealOn then
+		local actionText = prompt and prompt.ActionText or "Pick Up"
+		task.delay(0.12, function()
+			if ST.alive and ST.uiReady and ST.stealOn then
+				H.triggerStealReturn(actionText)
+			end
+		end)
+	end
+end))
+
+table.insert(conns, S.UIS.InputBegan:Connect(function(input, gp)
+	if gp or not (ST.alive and ST.uiReady and ST.stealOn) then return end
+	if input.KeyCode == Enum.KeyCode.E then
+		H.refreshAllPrompts()
+	end
+end))
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(0.35)
+		if ST.uiReady and ST.stealOn then
+			H.refreshAllPrompts()
+		end
+	end
+end)
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(CFG.EQUIP_INTERVAL)
+		if ST.uiReady and ST.autoEquipOn and not ST.returningSteal and not ST.dropRec.active then
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 and not char:FindFirstChildOfClass("Tool") then
+				local pick = H.getPickaxe()
+				if pick then pcall(function() hum:EquipTool(pick) end) end
+			end
+		end
+	end
+end)
+
+table.insert(conns, LocalPlayer.Idled:Connect(function()
+	if not (ST.alive and ST.afkOn) then return end
+	pcall(function()
+		S.VirtualUser:CaptureController()
+		S.VirtualUser:ClickButton2(Vector2.new())
+	end)
+end))
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(CFG.AFK_INTERVAL)
+		if ST.uiReady and ST.afkOn and not ST.returningSteal and not ST.walkOn and not ST.b10Phase then
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				pcall(function() hum.Jump = true end)
+			end
+			pcall(function()
+				S.VirtualUser:CaptureController()
+				S.VirtualUser:ClickButton2(Vector2.new())
+			end)
+		end
+	end
+end)
 
 task.spawn(function()
 	while ST.alive do
 		task.wait(CFG.B10_CHECK_INTERVAL)
 		if ST.uiReady and ST.b10On and ST.b10SpawnPos then
-			local root = getRoot()
+			local root = H.getRoot()
 			if root then
 				local inside = (root.Position - ST.b10SpawnPos).Magnitude <= CFG.B10_ZONE_RADIUS
 				if inside and not ST.b10Inside and not ST.b10Phase and not ST.returningSteal and not ST.dropRec.active then
 					ST.b10Phase = "toWaypoint"
-					ST.b10Run = true
 					ST.b10Move = {stuckT = 0, lastPos = nil}
 					if UI.notifyStatus then UI.notifyStatus("auto biome 10: vào vùng 666m, chạy tới điểm biome", Color3.fromRGB(70, 210, 130)) end
 				end
@@ -1651,53 +1814,53 @@ end)
 
 table.insert(conns, LocalPlayer.CharacterAdded:Connect(function()
 	ST.b10Inside = false
-	if ST.b10Phase then cancelBiome10() end
+	if ST.b10Phase then H.cancelBiome10() end
 end))
 
--- ===== vòng điều khiển di chuyển chính =====
+-- vòng điều khiển di chuyển chính
 task.spawn(function()
 	while ST.alive do
 		task.wait(0.2)
 		if ST.uiReady then
-			local hum, root = getHum(), getRoot()
+			local hum, root = H.getHum(), H.getRoot()
 			if hum and root then
 				local now = os.clock()
 
 				if ST.stealOn and ST.dropRec.active then
 					-- việc nhặt trứng do vòng riêng xử lý
 				elseif ST.stealOn and ST.returningSteal then
-					syncStealLine()
+					H.syncStealLine()
 					local dHome = (root.Position - ST.stealReturnPos).Magnitude
 					if dHome <= CFG.STEAL_REACH then
-						stopStealReturn(true)
+						H.stopStealReturn(true)
 						hum:MoveTo(root.Position)
 					elseif (now - ST.stealStartedAt) >= CFG.STEAL_MAX_TIME then
 						ST.stealStartedAt = now
-						forceJump(hum)
+						H.forceJump(hum)
 						ST.stealMove = {stuckT = 0, lastPos = nil}
 						hum:MoveTo(ST.stealReturnPos)
 					else
-						directMove(hum, root, ST.stealReturnPos, ST.stealMove, true)
+						H.directMove(hum, root, ST.stealReturnPos, ST.stealMove, true)
 					end
 				else
-					if stealLine.beam then destroyStealLine() end
+					if stealLine.beam then H.destroyStealLine() end
 
 					if ST.b10Phase then
-						runBiome10(hum, root)
+						H.runBiome10(hum, root)
 					elseif not (ST.walkOn and ST.espOn) then
-						if ST.walkTarget then stopWalking() end
+						if ST.walkTarget then H.stopWalking() end
 					else
 						if ST.walkTarget then
 							local e = tracked[ST.walkTarget]
-							if not e or not ST.walkTarget:IsDescendantOf(workspace) or not eligible(e) or not inEspRange(e.part) then
+							if not e or not ST.walkTarget:IsDescendantOf(workspace) or not H.eligible(e) or not H.inEspRange(e.part) then
 								ST.walkTarget = nil
 								hum:MoveTo(root.Position)
 							end
 						end
 
 						if ST.walkTarget then
-							local better = pickBestOre()
-							if better and better ~= ST.walkTarget and oreRank(tracked[better].ore.key) < oreRank(tracked[ST.walkTarget].ore.key) then
+							local better = H.pickBestOre()
+							if better and better ~= ST.walkTarget and H.oreRank(tracked[better].ore.key) < H.oreRank(tracked[ST.walkTarget].ore.key) then
 								ST.walkTarget = better
 								ST.walkMove = {stuckT = 0, lastPos = nil}
 								ST.walkAge = 0
@@ -1705,7 +1868,7 @@ task.spawn(function()
 						end
 
 						if not ST.walkTarget then
-							ST.walkTarget = pickBestOre()
+							ST.walkTarget = H.pickBestOre()
 							ST.walkMove = {stuckT = 0, lastPos = nil}
 							ST.walkAge = 0
 						end
@@ -1726,7 +1889,7 @@ task.spawn(function()
 										ST.walkTarget = nil
 										hum:MoveTo(root.Position)
 									else
-										directMove(hum, root, part.Position, ST.walkMove, false)
+										H.directMove(hum, root, part.Position, ST.walkMove, false)
 									end
 								end
 							else
@@ -1736,7 +1899,7 @@ task.spawn(function()
 						elseif ST.waitPos then
 							ST.waitAngle = (ST.waitAngle + CFG.WAIT_ANG_SPEED * 0.2 * ST.waitDir) % (math.pi * 2)
 							local goal = ST.waitPos + Vector3.new(math.cos(ST.waitAngle) * CFG.WAIT_RADIUS, 0, math.sin(ST.waitAngle) * CFG.WAIT_RADIUS)
-							directMove(hum, root, goal, ST.waitMove, false)
+							H.directMove(hum, root, goal, ST.waitMove, false)
 						end
 					end
 				end
@@ -1745,35 +1908,32 @@ task.spawn(function()
 	end
 end)
 
--- ===== auto swing =====
-local lastSwingAt = 0
-local lastSwingEquipAt = 0
-
+-- auto swing
 task.spawn(function()
 	while ST.alive do
 		task.wait(CFG.SWING_LOOP_WAIT)
 		if ST.uiReady and ST.swingOn then
 			local char = LocalPlayer.Character
-			local hum = getHum()
+			local hum = H.getHum()
 			if char and hum then
 				local tool = char:FindFirstChildOfClass("Tool")
 
-				if not (tool and isPickaxe(tool)) then
+				if not (tool and H.isPickaxe(tool)) then
 					local now = os.clock()
-					if now - lastSwingEquipAt >= 0.5 then
-						lastSwingEquipAt = now
-						local pick = getPickaxe()
-						if pick and isPickaxe(pick) then
+					if now - ST.swingEquipAt >= 0.5 then
+						ST.swingEquipAt = now
+						local pick = H.getPickaxe()
+						if pick and H.isPickaxe(pick) then
 							pcall(function() hum:EquipTool(pick) end)
 						end
 					end
 				end
 
 				tool = char:FindFirstChildOfClass("Tool")
-				if tool and isPickaxe(tool) then
+				if tool and H.isPickaxe(tool) then
 					local now = os.clock()
-					if now - lastSwingAt >= CFG.SWING_INTERVAL then
-						lastSwingAt = now
+					if now - ST.swingAt >= CFG.SWING_INTERVAL then
+						ST.swingAt = now
 						pcall(function() tool:Activate() end)
 					end
 				end
@@ -1782,39 +1942,92 @@ task.spawn(function()
 	end
 end)
 
--- ===== auto reconnect =====
-local reconnecting = false
-
-local function rejoinLoop()
-	if reconnecting then return end
-	reconnecting = true
-	task.spawn(function()
-		task.wait(CFG.RECON_FIRST_DELAY)
-		while ST.alive and reconnectOn do
-			local ok = pcall(function()
-				S.TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-			end)
-			if not ok then
-				ok = pcall(function()
-					S.TeleportService:Teleport(game.PlaceId, LocalPlayer)
-				end)
-			end
-			if ok then break end
-			task.wait(CFG.RECON_RETRY_DELAY)
-		end
-		reconnecting = false
-	end)
-end
-
 table.insert(conns, S.GuiService.ErrorMessageChanged:Connect(function(msg)
-	if ST.alive and reconnectOn and type(msg) == "string" and msg ~= "" then
-		rejoinLoop()
+	if ST.alive and ST.reconOn and type(msg) == "string" and msg ~= "" then
+		H.rejoinLoop()
 	end
 end))
 
--- ===== GUI =====
+-- vòng quét trứng và vòng nhặt lại
+task.spawn(function()
+	while ST.alive do
+		task.wait(0.3)
+		if ST.uiReady and ST.stealOn and not ST.dropRec.active then
+			local char = LocalPlayer.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local held = char and char:FindFirstChildOfClass("Tool")
+			if held and not H.isPickaxe(held) then
+				ST.heldName = held.Name
+				if root then ST.heldPos = root.Position end
+			elseif ST.heldName and not H.charHoldsName(ST.heldName) then
+				local h = H.findEggOnGround(ST.heldName, ST.heldPos or (root and root.Position) or Vector3.new(), 200)
+				if h then
+					ST.dropRec.active = true
+					ST.dropRec.name = ST.heldName
+					ST.dropRec.pos = h.Position
+					ST.dropRec.startedAt = os.clock()
+					ST.dropRec.missing = 0
+					ST.dropRec.mv = {stuckT = 0, lastPos = nil}
+					ST.returningSteal = false
+					ST.walkTarget = nil
+					H.destroyStealLine()
+					if UI.notifyStatus then
+						UI.notifyStatus("trứng rơi (" .. ST.heldName .. ") → quay lại nhặt", Color3.fromRGB(255, 195, 70))
+					end
+				end
+			end
+		end
+	end
+end)
+
+task.spawn(function()
+	while ST.alive do
+		task.wait(0.2)
+		local rec = ST.dropRec
+		if ST.uiReady and ST.stealOn and rec.active then
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+
+			if H.charHoldsName(rec.name) then
+				H.finishDropRecovery("đã nhặt lại trứng", Color3.fromRGB(70, 210, 130))
+				ST.heldName = rec.name
+				H.triggerStealReturn("nhặt lại")
+			elseif hum and root then
+				local st = hum:GetState()
+				local ragdolled = hum.PlatformStand
+					or st == Enum.HumanoidStateType.Ragdoll
+					or st == Enum.HumanoidStateType.FallingDown
+				if ragdolled or hum.Health <= 0 then
+					rec.startedAt = os.clock()
+				elseif os.clock() - rec.startedAt >= CFG.DROP_RECOVER_TIMEOUT then
+					H.finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
+				else
+					local h = H.findEggOnGround(rec.name, root.Position, 200)
+					if h then
+						rec.pos = h.Position
+						rec.missing = 0
+						if (root.Position - h.Position).Magnitude <= CFG.DROP_REACH then
+							hum:MoveTo(h.Position)
+							H.tryFirePromptNear(rec.name, h.Position)
+						else
+							H.directMove(hum, root, h.Position, rec.mv, true)
+						end
+					else
+						rec.missing = (rec.missing or 0) + 1
+						if rec.missing >= 15 then
+							H.finishDropRecovery("không thấy trứng rơi, dừng", Color3.fromRGB(255, 110, 110))
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- ===== GUI 1: container, island, nền động =====
 do
-	local container = getContainer()
+	local container = H.getContainer()
 	for _, name in ipairs({"Huongcuto", "Huongcuo", "system ore💎"}) do
 		local old = container:FindFirstChild(name)
 		if old then pcall(function() old:Destroy() end) end
@@ -1828,32 +2041,17 @@ do
 	UI.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	UI.gui.Parent = container
 
-	local function clampSquare()
-		local vp = getViewport()
-		local minY = topInset() + 4
-		ST.squareX = math.clamp(ST.squareX, 0, math.max(0, vp.X - CFG.ICON_SIZE))
-		ST.squareY = math.clamp(ST.squareY, minY, math.max(minY, vp.Y - CFG.ICON_SIZE - 4))
-	end
-
-	local function currentPos()
-		if ST.expanded then
-			local vp = getViewport()
-			return math.max(0, (vp.X - ST.curSize.X) / 2), math.max(topInset() + 4, (vp.Y - ST.curSize.Y) / 2)
-		end
-		return ST.squareX, ST.squareY
-	end
-
 	do
-		local vp = getViewport()
+		local vp = H.getViewport()
 		ST.squareX = vp.X - CFG.ICON_SIZE - 12
-		ST.squareY = topInset() + 60
-		clampSquare()
+		ST.squareY = H.topInset() + 60
+		H.clampSquare()
 	end
 
 	UI.island = Instance.new("Frame")
 	UI.island.Name = "Island"
 	do
-		local x, y = currentPos()
+		local x, y = H.currentPos()
 		UI.island.Position = UDim2.fromOffset(x, y)
 	end
 	UI.island.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
@@ -1870,10 +2068,10 @@ do
 	islandGrad.Color = ColorSequence.new(Color3.fromRGB(22, 22, 28), Color3.fromRGB(6, 6, 9))
 	islandGrad.Parent = UI.island
 	Instance.new("UICorner", UI.island).CornerRadius = UDim.new(0, 14)
-	rainbowStroke(UI.island, 2, 0)
-	rainbowStroke(UI.island, 6, 0.7)
+	H.rainbowStroke(UI.island, 2, 0)
+	H.rainbowStroke(UI.island, 6, 0.7)
 
-	-- ===== NỀN ĐỘNG: living green =====
+	-- nền động living green
 	local bgLayer = Instance.new("Frame")
 	bgLayer.Name = "LivingBg"
 	bgLayer.Size = UDim2.fromScale(1, 1)
@@ -1886,6 +2084,7 @@ do
 	bgLayer.Visible = false
 	bgLayer.Parent = UI.island
 	Instance.new("UICorner", bgLayer).CornerRadius = UDim.new(0, 14)
+	UI.bgLayer = bgLayer
 
 	local bgGrad = Instance.new("UIGradient")
 	bgGrad.Rotation = 90
@@ -1999,6 +2198,28 @@ do
 		end
 	end)
 
+	UI.gem = H.mkLabel(UI.island, {
+		Text = "💎",
+		Font = Enum.Font.GothamBold,
+		TextSize = 24,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
+		ZIndex = 22,
+	})
+end
+
+-- ===== GUI 2: menu rail (theo prompt #040) =====
+function H.setRail(open)
+	UI.railOpen = open
+	H.tween(UI.rail, TWEEN.RAIL, {Size = UDim2.fromOffset(open and CFG.RAIL_W or CFG.RAIL_C, CFG.RAIL_H)})
+	H.tween(UI.railName, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, open and 0.12 or 0), {TextTransparency = open and 0 or 1})
+	for i, nm in ipairs(UI.navLbls) do
+		H.tween(nm, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, open and (0.12 + i * 0.035) or 0), {TextTransparency = open and 0 or 1})
+	end
+	UI.railBtn.Text = open and "«" or "»"
+end
+
+do
 	UI.expandedGroup = Instance.new("Frame")
 	UI.expandedGroup.Name = "Expanded"
 	UI.expandedGroup.Size = UDim2.fromScale(1, 1)
@@ -2007,123 +2228,148 @@ do
 	UI.expandedGroup.ZIndex = 22
 	UI.expandedGroup.Parent = UI.island
 
-	mkLabel(UI.island, {
-		Text = "💎",
-		Font = Enum.Font.GothamBold,
-		TextSize = 24,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
-		ZIndex = 22,
-	})
+	UI.railOpen = false
+	UI.rail = Instance.new("Frame")
+	UI.rail.Name = "Rail"
+	UI.rail.Position = UDim2.fromOffset(8, 8)
+	UI.rail.Size = UDim2.fromOffset(CFG.RAIL_C, CFG.RAIL_H)
+	UI.rail.BackgroundColor3 = Color3.fromRGB(10, 10, 16)
+	UI.rail.BackgroundTransparency = 0.15
+	UI.rail.BorderSizePixel = 0
+	UI.rail.ClipsDescendants = true
+	UI.rail.ZIndex = 25
+	UI.rail.Parent = UI.expandedGroup
+	Instance.new("UICorner", UI.rail).CornerRadius = UDim.new(0, 18)
+	H.rainbowStroke(UI.rail, 1.2, 0.35)
 
-	mkLabel(UI.expandedGroup, {
-		Text = SCRIPT_NAME,
-		Font = Enum.Font.GothamBold,
-		TextSize = 15,
-		Position = UDim2.fromOffset(CFG.ICON_SIZE + 6, 0),
-		Size = UDim2.fromOffset(105, CFG.ICON_SIZE),
-		ZIndex = 24,
-	})
+	H.mkLabel(UI.rail, {Text = "💎", Font = Enum.Font.GothamBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 10), Size = UDim2.fromOffset(CFG.RAIL_C, 36), ZIndex = 27})
+	UI.railName = H.mkLabel(UI.rail, {Text = SCRIPT_NAME, Font = Enum.Font.GothamBold, TextSize = 14, Position = UDim2.fromOffset(52, 10), Size = UDim2.fromOffset(96, 36), TextTransparency = 1, ZIndex = 27})
 
-	local tabMain = Instance.new("TextButton")
-	tabMain.Name = "TabMain"
-	tabMain.Position = UDim2.fromOffset(172, 14)
-	tabMain.Size = UDim2.fromOffset(72, 24)
-	tabMain.Font = Enum.Font.GothamBold
-	tabMain.TextSize = 12
-	tabMain.TextColor3 = Color3.fromRGB(255, 255, 255)
-	tabMain.Text = "Main"
-	tabMain.AutoButtonColor = false
-	tabMain.BorderSizePixel = 0
-	tabMain.Active = true
-	tabMain.ZIndex = 28
-	tabMain.Parent = UI.expandedGroup
-	Instance.new("UICorner", tabMain).CornerRadius = UDim.new(0, 8)
+	UI.navBox = Instance.new("Frame")
+	UI.navBox.Position = UDim2.fromOffset(6, 60)
+	UI.navBox.Size = UDim2.new(1, -12, 0, 110)
+	UI.navBox.BackgroundTransparency = 1
+	UI.navBox.ZIndex = 26
+	UI.navBox.Parent = UI.rail
 
-	local tabQuick = Instance.new("TextButton")
-	tabQuick.Name = "TabQuick"
-	tabQuick.Position = UDim2.fromOffset(250, 14)
-	tabQuick.Size = UDim2.fromOffset(88, 24)
-	tabQuick.Font = Enum.Font.GothamBold
-	tabQuick.TextSize = 12
-	tabQuick.TextColor3 = Color3.fromRGB(255, 255, 255)
-	tabQuick.Text = "Quick Key"
-	tabQuick.AutoButtonColor = false
-	tabQuick.BorderSizePixel = 0
-	tabQuick.Active = true
-	tabQuick.ZIndex = 28
-	tabQuick.Parent = UI.expandedGroup
-	Instance.new("UICorner", tabQuick).CornerRadius = UDim.new(0, 8)
+	UI.hl = Instance.new("Frame")
+	UI.hl.Name = "Highlight"
+	UI.hl.Size = UDim2.new(1, 0, 0, 44)
+	UI.hl.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	UI.hl.BackgroundTransparency = 0.82
+	UI.hl.BorderSizePixel = 0
+	UI.hl.ZIndex = 26
+	UI.hl.Parent = UI.navBox
+	Instance.new("UICorner", UI.hl).CornerRadius = UDim.new(0, 14)
+	local hlBar = Instance.new("Frame")
+	hlBar.Position = UDim2.fromOffset(0, 12)
+	hlBar.Size = UDim2.fromOffset(3, 20)
+	hlBar.BorderSizePixel = 0
+	hlBar.ZIndex = 27
+	hlBar.Parent = UI.hl
+	Instance.new("UICorner", hlBar).CornerRadius = UDim.new(0, 2)
+	H.rainbowFill(hlBar)
 
-	UI.statsLbl = mkLabel(UI.expandedGroup, {
-		Text = "FPS -- · PING --",
-		TextSize = 10,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextColor3 = Color3.fromRGB(170, 170, 178),
-		Position = UDim2.fromOffset(342, 6),
-		Size = UDim2.new(1, -376, 0, 14),
-		ZIndex = 24,
-	})
-	UI.posLbl = mkLabel(UI.expandedGroup, {
-		Text = "POS --",
-		TextSize = 10,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextColor3 = Color3.fromRGB(170, 170, 178),
-		Position = UDim2.fromOffset(342, 22),
-		Size = UDim2.new(1, -376, 0, 14),
-		ZIndex = 24,
-	})
+	UI.navBtns, UI.navLbls = {}, {}
+	for i, it in ipairs(H.NAV) do
+		local b = Instance.new("TextButton")
+		b.Name = "Nav_" .. it.id
+		b.Position = UDim2.fromOffset(0, (i - 1) * 48)
+		b.Size = UDim2.new(1, 0, 0, 44)
+		b.BackgroundTransparency = 1
+		b.Text = ""
+		b.AutoButtonColor = false
+		b.ZIndex = 27
+		b.Parent = UI.navBox
+		H.mkLabel(b, {Text = it.icon, Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(48, 44), ZIndex = 28})
+		local nm = H.mkLabel(b, {Text = it.label, Font = Enum.Font.GothamBold, TextSize = 13, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -50, 1, 0), TextTransparency = 1, ZIndex = 28})
+		UI.navBtns[i] = b
+		UI.navLbls[i] = nm
+	end
+
+	UI.railBtn = Instance.new("TextButton")
+	UI.railBtn.Name = "RailToggle"
+	UI.railBtn.Position = UDim2.new(0, 8, 1, -40)
+	UI.railBtn.Size = UDim2.new(1, -16, 0, 30)
+	UI.railBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
+	UI.railBtn.BackgroundTransparency = 0.2
+	UI.railBtn.Font = Enum.Font.GothamBold
+	UI.railBtn.TextSize = 18
+	UI.railBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	UI.railBtn.Text = "»"
+	UI.railBtn.AutoButtonColor = false
+	UI.railBtn.BorderSizePixel = 0
+	UI.railBtn.ZIndex = 27
+	UI.railBtn.Parent = UI.rail
+	Instance.new("UICorner", UI.railBtn).CornerRadius = UDim.new(0, 10)
+	UI.railBtn.Activated:Connect(function() H.setRail(not UI.railOpen) end)
+
+	-- panel nội dung bên phải
+	UI.panel = Instance.new("Frame")
+	UI.panel.Name = "Panel"
+	UI.panel.Position = UDim2.fromOffset(76, 8)
+	UI.panel.Size = UDim2.fromOffset(436, CFG.RAIL_H)
+	UI.panel.BackgroundColor3 = Color3.fromRGB(14, 14, 20)
+	UI.panel.BackgroundTransparency = 0.15
+	UI.panel.BorderSizePixel = 0
+	UI.panel.ZIndex = 24
+	UI.panel.Parent = UI.expandedGroup
+	Instance.new("UICorner", UI.panel).CornerRadius = UDim.new(0, 18)
+
+	UI.title = H.mkLabel(UI.panel, {Text = "Main", Font = Enum.Font.GothamBold, TextSize = 18, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(200, 26), ZIndex = 25})
+	UI.statsLbl = H.mkLabel(UI.panel, {Text = "FPS -- · PING --", TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(170, 170, 178), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 12), Size = UDim2.fromOffset(220, 14), ZIndex = 25})
+	UI.posLbl = H.mkLabel(UI.panel, {Text = "POS --", TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(170, 170, 178), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(220, 14), ZIndex = 25})
 
 	local topDivider = Instance.new("Frame")
-	topDivider.Position = UDim2.fromOffset(12, 54)
+	topDivider.Position = UDim2.fromOffset(12, 50)
 	topDivider.Size = UDim2.new(1, -24, 0, 1)
 	topDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	topDivider.BackgroundTransparency = 0.85
 	topDivider.BorderSizePixel = 0
-	topDivider.ZIndex = 23
-	topDivider.Parent = UI.expandedGroup
+	topDivider.ZIndex = 25
+	topDivider.Parent = UI.panel
 
-	local mainBody = Instance.new("Frame")
-	mainBody.Position = UDim2.fromOffset(0, 58)
-	mainBody.Size = UDim2.new(1, 0, 1, -58)
-	mainBody.BackgroundTransparency = 1
-	mainBody.ZIndex = 24
-	mainBody.Parent = UI.expandedGroup
+	UI.mainBody = Instance.new("Frame")
+	UI.mainBody.Position = UDim2.fromOffset(0, 54)
+	UI.mainBody.Size = UDim2.new(1, 0, 1, -54)
+	UI.mainBody.BackgroundTransparency = 1
+	UI.mainBody.ZIndex = 24
+	UI.mainBody.Parent = UI.panel
 
-	local leftPane = Instance.new("ScrollingFrame")
-	leftPane.Position = UDim2.fromOffset(10, 0)
-	leftPane.Size = UDim2.fromOffset(214, 186)
-	leftPane.BackgroundTransparency = 1
-	leftPane.BorderSizePixel = 0
-	leftPane.ScrollBarThickness = 3
-	leftPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
-	leftPane.ScrollingDirection = Enum.ScrollingDirection.Y
-	leftPane.CanvasSize = UDim2.new(0, 0, 0, 190)
-	leftPane.ZIndex = 25
-	leftPane.Parent = mainBody
+	UI.leftPane = Instance.new("ScrollingFrame")
+	UI.leftPane.Position = UDim2.fromOffset(8, 0)
+	UI.leftPane.Size = UDim2.fromOffset(196, 226)
+	UI.leftPane.BackgroundTransparency = 1
+	UI.leftPane.BorderSizePixel = 0
+	UI.leftPane.ScrollBarThickness = 3
+	UI.leftPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
+	UI.leftPane.ScrollingDirection = Enum.ScrollingDirection.Y
+	UI.leftPane.CanvasSize = UDim2.new(0, 0, 0, 200)
+	UI.leftPane.ZIndex = 25
+	UI.leftPane.Parent = UI.mainBody
 
-	mkLabel(leftPane, {Text = "chạm ưu tiên · ▲▼ thứ tự", TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
+	H.mkLabel(UI.leftPane, {Text = "chạm ưu tiên · ▲▼ thứ tự", TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
 
 	local midDivider = Instance.new("Frame")
-	midDivider.Position = UDim2.fromOffset(229, 2)
-	midDivider.Size = UDim2.fromOffset(1, 182)
+	midDivider.Position = UDim2.fromOffset(212, 4)
+	midDivider.Size = UDim2.fromOffset(1, 218)
 	midDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	midDivider.BackgroundTransparency = 0.85
 	midDivider.BorderSizePixel = 0
 	midDivider.ZIndex = 24
-	midDivider.Parent = mainBody
+	midDivider.Parent = UI.mainBody
 
-	local rightPane = Instance.new("ScrollingFrame")
-	rightPane.Position = UDim2.fromOffset(236, 0)
-	rightPane.Size = UDim2.fromOffset(234, 186)
-	rightPane.BackgroundTransparency = 1
-	rightPane.BorderSizePixel = 0
-	rightPane.ScrollBarThickness = 3
-	rightPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
-	rightPane.ScrollingDirection = Enum.ScrollingDirection.Y
-	rightPane.CanvasSize = UDim2.new(0, 0, 0, 450)
-	rightPane.ZIndex = 25
-	rightPane.Parent = mainBody
+	UI.rightPane = Instance.new("ScrollingFrame")
+	UI.rightPane.Position = UDim2.fromOffset(222, 0)
+	UI.rightPane.Size = UDim2.fromOffset(208, 226)
+	UI.rightPane.BackgroundTransparency = 1
+	UI.rightPane.BorderSizePixel = 0
+	UI.rightPane.ScrollBarThickness = 3
+	UI.rightPane.ScrollBarImageColor3 = Color3.fromRGB(200, 200, 210)
+	UI.rightPane.ScrollingDirection = Enum.ScrollingDirection.Y
+	UI.rightPane.CanvasSize = UDim2.new(0, 0, 0, 450)
+	UI.rightPane.ZIndex = 25
+	UI.rightPane.Parent = UI.mainBody
 
 	local function mkArrow(parent, text, posX)
 		local b = Instance.new("TextButton")
@@ -2152,7 +2398,7 @@ do
 		row.AutoButtonColor = false
 		row.Text = ""
 		row.ZIndex = 25
-		row.Parent = leftPane
+		row.Parent = UI.leftPane
 		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
 
 		local dot = Instance.new("Frame")
@@ -2164,14 +2410,14 @@ do
 		dot.Parent = row
 		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 
-		local nameLbl = mkLabel(row, {Text = ore.label, TextSize = 11, Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -76, 1, 0), ZIndex = 26})
-		local countLbl = mkLabel(row, {Text = "0", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -40, 0, 0), Size = UDim2.fromOffset(22, 20), ZIndex = 26})
+		local nameLbl = H.mkLabel(row, {Text = ore.label, TextSize = 11, Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -76, 1, 0), ZIndex = 26})
+		local countLbl = H.mkLabel(row, {Text = "0", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -40, 0, 0), Size = UDim2.fromOffset(22, 20), ZIndex = 26})
 		local upBtn = mkArrow(row, "▲", -20)
 		local downBtn = mkArrow(row, "▼", -2)
 
 		rows[ore.key] = {
 			refresh = function()
-				local rank = oreRank(ore.key)
+				local rank = H.oreRank(ore.key)
 				local sel = priority[ore.key] == true
 				nameLbl.Text = rank .. ". " .. (sel and "★ " or "") .. ore.label
 				row.BackgroundTransparency = sel and 0.75 or 1
@@ -2181,120 +2427,75 @@ do
 		}
 
 		upBtn.Activated:Connect(function()
-			local idx = oreRank(ore.key)
+			local idx = H.oreRank(ore.key)
 			if idx > 1 then oreOrder[idx], oreOrder[idx - 1] = oreOrder[idx - 1], oreOrder[idx] end
 			for _, r in pairs(rows) do r.refresh() end
-			saveConfig()
+			H.saveConfig()
 		end)
 
 		downBtn.Activated:Connect(function()
-			local idx = oreRank(ore.key)
+			local idx = H.oreRank(ore.key)
 			if idx < #oreOrder then oreOrder[idx], oreOrder[idx + 1] = oreOrder[idx + 1], oreOrder[idx] end
 			for _, r in pairs(rows) do r.refresh() end
-			saveConfig()
+			H.saveConfig()
 		end)
 
 		row.Activated:Connect(function()
 			priority[ore.key] = not priority[ore.key] and true or nil
 			rows[ore.key].refresh()
-			syncTracked()
-			saveConfig()
+			H.syncTracked()
+			H.saveConfig()
 		end)
 	end
 
-	local function makeToggle(parent, y, text, initial, onChange, compact)
-		local state = initial
-		local rowH = compact and 26 or 30
-		mkLabel(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, y), Size = UDim2.new(0.62, 0, 0, rowH), ZIndex = 25})
-
-		local btn = Instance.new("TextButton")
-		btn.AnchorPoint = Vector2.new(1, 0)
-		btn.Position = UDim2.new(1, -8, 0, y + (compact and 1 or 2))
-		btn.Size = UDim2.fromOffset(50, 24)
-		btn.Text = ""
-		btn.AutoButtonColor = false
-		btn.BorderSizePixel = 0
-		btn.BackgroundColor3 = CFG.OFF_COLOR
-		btn.ZIndex = 25
-		btn.Parent = parent
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-		local bg = Instance.new("UIGradient")
-		bg.Rotation = 90
-		bg.Parent = btn
-		rainbowStroke(btn, 1.5, 0.2)
-
-		local knob = Instance.new("Frame")
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.Size = UDim2.fromOffset(18, 18)
-		knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		knob.BorderSizePixel = 0
-		knob.ZIndex = 26
-		knob.Parent = btn
-		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-		local function render(animate)
-			local color = state and CFG.ON_COLOR or CFG.OFF_COLOR
-			local pos = UDim2.fromOffset(state and 37 or 13, 12)
-			bg.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.25), color:Lerp(Color3.new(0, 0, 0), 0.25))
-			if animate then
-				tween(btn, TWEEN.SMOOTH, {BackgroundColor3 = color})
-				tween(knob, TWEEN.BOUNCE, {Position = pos})
-			else
-				btn.BackgroundColor3 = color
-				knob.Position = pos
-			end
-		end
-
-		local api = {}
-		function api.get() return state end
-		function api.set(v, silent)
-			state = v
-			render(not silent)
-			if not silent and onChange then onChange(v) end
-		end
-		btn.Activated:Connect(function() api.set(not state) end)
-		render(false)
-		return api
+	function H.moveHL(idx)
+		H.tween(UI.hl, TWEEN.HL, {Position = UDim2.fromOffset(0, (idx - 1) * 48)})
 	end
+end
 
-	UI.espToggle = makeToggle(rightPane, 2, "ESP ore", false, function(on)
-		if on then startESP() else stopESP() end
-		saveConfig()
+-- ===== GUI 3: các toggle và nút trong tab Main =====
+do
+	local rightPane, leftPane = UI.rightPane, UI.leftPane
+	UI.toggleApis = {}
+
+	UI.espToggle = H.makeToggle(rightPane, 2, "ESP ore", false, function(on)
+		if on then H.startESP() else H.stopESP() end
+		H.saveConfig()
 	end, true)
 
-	UI.autoToggle = makeToggle(rightPane, 30, "Auto pickaxe", ST.autoEquipOn, function(on)
+	UI.autoToggle = H.makeToggle(rightPane, 30, "Auto pickaxe", ST.autoEquipOn, function(on)
 		ST.autoEquipOn = on
-		saveConfig()
+		H.saveConfig()
 	end, true)
 
-	UI.walkToggle = makeToggle(rightPane, 58, "Auto farm ore", false, function(on)
+	UI.walkToggle = H.makeToggle(rightPane, 58, "Auto farm ore", false, function(on)
 		ST.walkOn = on
 		if on then
 			if not ST.waitPos then
-				local root = getRoot()
-				if root then setWaitPos(root.Position) end
+				local root = H.getRoot()
+				if root then H.setWaitPos(root.Position) end
 			end
 		else
-			stopWalking()
+			H.stopWalking()
 		end
-		saveConfig()
+		H.saveConfig()
 	end, true)
 
-	UI.stealToggle = makeToggle(rightPane, 86, "Auto steal", false, function(on)
-		setStealEnabled(on)
+	UI.stealToggle = H.makeToggle(rightPane, 86, "Auto steal", false, function(on)
+		H.setStealEnabled(on)
 	end, true)
 
-	UI.afkToggle = makeToggle(leftPane, 138, "Anti AFK", antiAfkOn, function(on)
-		antiAfkOn = on
-		saveConfig()
+	UI.afkToggle = H.makeToggle(leftPane, 138, "Anti AFK", ST.afkOn, function(on)
+		ST.afkOn = on
+		H.saveConfig()
 	end, true)
 
-	UI.reconToggle = makeToggle(leftPane, 164, "Auto reconnect", reconnectOn, function(on)
-		reconnectOn = on
-		saveConfig()
+	UI.reconToggle = H.makeToggle(leftPane, 164, "Auto reconnect", ST.reconOn, function(on)
+		ST.reconOn = on
+		H.saveConfig()
 	end, true)
 
-	UI.stealPosLbl = mkLabel(rightPane, {
+	UI.stealPosLbl = H.mkLabel(rightPane, {
 		Text = string.format("về: X %d · Y %d · Z %d",
 			math.floor(ST.stealReturnPos.X + 0.5), math.floor(ST.stealReturnPos.Y + 0.5), math.floor(ST.stealReturnPos.Z + 0.5)),
 		TextSize = 10,
@@ -2305,7 +2506,7 @@ do
 	})
 
 	local WAIT_Y = 130
-	mkLabel(rightPane, {Text = "Chỗ đợi quặng", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, WAIT_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
+	H.mkLabel(rightPane, {Text = "Chỗ đợi quặng", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, WAIT_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
 	local waitBtn = Instance.new("TextButton")
 	waitBtn.AnchorPoint = Vector2.new(1, 0)
 	waitBtn.Position = UDim2.new(1, -8, 0, WAIT_Y)
@@ -2321,38 +2522,16 @@ do
 	waitBtn.Parent = rightPane
 	Instance.new("UICorner", waitBtn).CornerRadius = UDim.new(0, 7)
 
-	UI.waitLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, WAIT_Y + 24), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
-
-	setWaitPos = function(v)
-		ST.waitPos = v
-		UI.waitLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
-		saveConfig()
-	end
+	UI.waitLbl = H.mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, WAIT_Y + 24), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
 
 	waitBtn.Activated:Connect(function()
-		local root = getRoot()
-		if root then setWaitPos(root.Position) end
+		local root = H.getRoot()
+		if root then H.setWaitPos(root.Position) end
 	end)
-	setWaitPos(ST.waitPos)
+	H.setWaitPos(ST.waitPos)
 
-	local HOP_Y = 170
-	mkLabel(rightPane, {Text = "Hop Server", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, HOP_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
-	local hopBtn = Instance.new("TextButton")
-	hopBtn.AnchorPoint = Vector2.new(1, 0)
-	hopBtn.Position = UDim2.new(1, -8, 0, HOP_Y)
-	hopBtn.Size = UDim2.fromOffset(68, 24)
-	hopBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-	hopBtn.Font = Enum.Font.GothamBold
-	hopBtn.TextSize = 11
-	hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	hopBtn.Text = "Hop ngay"
-	hopBtn.AutoButtonColor = false
-	hopBtn.BorderSizePixel = 0
-	hopBtn.ZIndex = 25
-	hopBtn.Parent = rightPane
-	Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 7)
-	rainbowStroke(hopBtn, 1.5, 0.2)
-	hopBtn.Activated:Connect(hopServer)
+	UI.HOP_Y = 170
+	H.mkLabel(rightPane, {Text = "Hop Server", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, UI.HOP_Y), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
 
 	local SIZE_Y = 200
 	local DIST_Y = 230
@@ -2375,63 +2554,63 @@ do
 		return b
 	end
 
-	local function applyTagScale()
+	function H.applyTagScale()
 		for _, e in pairs(tracked) do
 			e.bb.Size = UDim2.fromOffset(CFG.TAG_WIDTH * ST.espScale, 22 * ST.espScale)
 			e.lbl.TextSize = math.max(6, math.floor(13 * ST.espScale + 0.5))
 		end
 	end
 
-	mkLabel(rightPane, {Text = "Kích thước ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, SIZE_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
+	H.mkLabel(rightPane, {Text = "Kích thước ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, SIZE_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
 	local sizeMinus = mkStepBtn(SIZE_Y, "-", -76)
 	local sizePlus = mkStepBtn(SIZE_Y, "+", -8)
-	UI.sizeValLbl = mkLabel(rightPane, {Text = string.format("%.1fx", ST.espScale), Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, SIZE_Y), Size = UDim2.fromOffset(28, 24), ZIndex = 25})
+	UI.sizeValLbl = H.mkLabel(rightPane, {Text = string.format("%.1fx", ST.espScale), Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, SIZE_Y), Size = UDim2.fromOffset(28, 24), ZIndex = 25})
 	sizeMinus.Activated:Connect(function()
 		ST.espScale = math.clamp(math.floor((ST.espScale - CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
 		UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
-		applyTagScale()
-		saveConfig()
+		H.applyTagScale()
+		H.saveConfig()
 	end)
 	sizePlus.Activated:Connect(function()
 		ST.espScale = math.clamp(math.floor((ST.espScale + CFG.SIZE_STEP) * 10 + 0.5) / 10, CFG.SIZE_MIN, CFG.SIZE_MAX)
 		UI.sizeValLbl.Text = string.format("%.1fx", ST.espScale)
-		applyTagScale()
-		saveConfig()
+		H.applyTagScale()
+		H.saveConfig()
 	end)
 
-	mkLabel(rightPane, {Text = "Khoảng cách ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, DIST_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
+	H.mkLabel(rightPane, {Text = "Khoảng cách ESP", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, DIST_Y), Size = UDim2.new(0.52, 0, 0, 24), ZIndex = 25})
 	local distMinus = mkStepBtn(DIST_Y, "-", -76)
 	local distPlus = mkStepBtn(DIST_Y, "+", -8)
-	UI.distValLbl = mkLabel(rightPane, {Text = ST.maxDist .. "m", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, DIST_Y), Size = UDim2.fromOffset(32, 24), ZIndex = 25})
+	UI.distValLbl = H.mkLabel(rightPane, {Text = ST.maxDist .. "m", Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -42, 0, DIST_Y), Size = UDim2.fromOffset(32, 24), ZIndex = 25})
 	distMinus.Activated:Connect(function()
 		ST.maxDist = math.clamp(ST.maxDist - CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
 		UI.distValLbl.Text = ST.maxDist .. "m"
-		saveConfig()
+		H.saveConfig()
 	end)
 	distPlus.Activated:Connect(function()
 		ST.maxDist = math.clamp(ST.maxDist + CFG.DIST_STEP, CFG.DIST_MIN, CFG.DIST_MAX)
 		UI.distValLbl.Text = ST.maxDist .. "m"
-		saveConfig()
+		H.saveConfig()
 	end)
 
-	UI.statusLbl = mkLabel(rightPane, {Text = "tắt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 260), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
-	UI.biomeLbl = mkLabel(rightPane, {Text = "biome: đang dò...", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 275), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
+	UI.statusLbl = H.mkLabel(rightPane, {Text = "tắt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 260), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
+	UI.biomeLbl = H.mkLabel(rightPane, {Text = "biome: đang dò...", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 275), Size = UDim2.new(1, -14, 0, 13), ZIndex = 25})
 
-	UI.swingToggle = makeToggle(rightPane, 294, "Auto swing", ST.swingOn, function(on)
+	UI.swingToggle = H.makeToggle(rightPane, 294, "Auto swing", ST.swingOn, function(on)
 		ST.swingOn = on
-		saveConfig()
+		H.saveConfig()
 	end, true)
 
-	UI.b10Toggle = makeToggle(rightPane, 322, "Auto biome 10", ST.b10On, function(on)
+	UI.b10Toggle = H.makeToggle(rightPane, 322, "Auto biome 10", ST.b10On, function(on)
 		ST.b10On = on
-		if not on then cancelBiome10() end
+		if not on then H.cancelBiome10() end
 		if on and not ST.b10SpawnPos and UI.notifyStatus then
 			UI.notifyStatus("auto biome 10: hãy đặt điểm hồi sinh trước", Color3.fromRGB(255, 195, 70))
 		end
-		saveConfig()
+		H.saveConfig()
 	end, true)
 
-	mkLabel(rightPane, {Text = "Điểm hồi sinh", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, 350), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
+	H.mkLabel(rightPane, {Text = "Điểm hồi sinh", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(6, 350), Size = UDim2.new(0.55, 0, 0, 24), ZIndex = 25})
 	local spawnBtn = Instance.new("TextButton")
 	spawnBtn.AnchorPoint = Vector2.new(1, 0)
 	spawnBtn.Position = UDim2.new(1, -8, 0, 350)
@@ -2447,8 +2626,8 @@ do
 	spawnBtn.Parent = rightPane
 	Instance.new("UICorner", spawnBtn).CornerRadius = UDim.new(0, 7)
 
-	UI.spawnLbl = mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 374), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
-	mkLabel(rightPane, {
+	UI.spawnLbl = H.mkLabel(rightPane, {Text = "chưa đặt", TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), Position = UDim2.fromOffset(6, 374), Size = UDim2.new(1, -14, 0, 12), ZIndex = 25})
+	H.mkLabel(rightPane, {
 		Text = string.format("vùng 666m quanh điểm · waypoint: X %d · Y %d · Z %d",
 			math.floor(CFG.B10_WAYPOINT.X + 0.5), math.floor(CFG.B10_WAYPOINT.Y + 0.5), math.floor(CFG.B10_WAYPOINT.Z + 0.5)),
 		TextSize = 10,
@@ -2458,51 +2637,219 @@ do
 		ZIndex = 25,
 	})
 
-	setB10Spawn = function(v)
-		ST.b10SpawnPos = v
-		ST.b10Inside = false
-		UI.spawnLbl.Text = v and string.format("X %d · Y %d · Z %d", math.floor(v.X + 0.5), math.floor(v.Y + 0.5), math.floor(v.Z + 0.5)) or "chưa đặt"
-		saveConfig()
-	end
-
 	spawnBtn.Activated:Connect(function()
-		local root = getRoot()
-		if root then setB10Spawn(root.Position) end
+		local root = H.getRoot()
+		if root then H.setB10Spawn(root.Position) end
 	end)
-	setB10Spawn(ST.b10SpawnPos)
+	H.setB10Spawn(ST.b10SpawnPos)
 
-	UI.boostToggle = makeToggle(rightPane, 414, "FPS booster", false, function(on)
-		UI.setBoost(on)
+	UI.boostToggle = H.makeToggle(rightPane, 414, "FPS booster", false, function(on)
+		H.setBoost(on)
 	end, true)
+end
 
-	-- ===== Quick Key =====
-	local FUNCS = {
-		{id = "esp", label = "ESP ore", order = 1, get = function() return ST.espOn end, set = function(v) UI.espToggle.set(v) end},
-		{id = "auto", label = "Auto pickaxe", order = 2, get = function() return ST.autoEquipOn end, set = function(v) UI.autoToggle.set(v) end},
-		{id = "walk", label = "Auto farm ore", order = 3, get = function() return ST.walkOn end, set = function(v) UI.walkToggle.set(v) end},
-		{id = "steal", label = "Auto steal", order = 4, get = function() return ST.stealOn end, set = function(v) UI.stealToggle.set(v) end},
-		{id = "swing", label = "Auto swing", order = 5, get = function() return ST.swingOn end, set = function(v) UI.swingToggle.set(v) end},
-		{id = "b10", label = "Auto biome 10", order = 6, get = function() return ST.b10On end, set = function(v) UI.b10Toggle.set(v) end},
-		{id = "boost", label = "FPS booster", order = 7, get = function() return ST.boostOn end, set = function(v) UI.boostToggle.set(v) end},
-		{id = "hop", label = "Hop Server", order = 8, action = hopServer},
-	}
-	for _, f in ipairs(FUNCS) do FUNC_BY_ID[f.id] = f end
+-- ===== GUI 4: nút Hop Server với hiệu ứng (prompt #438) =====
+do
+	local rightPane = UI.rightPane
+	local HOP_Y = UI.HOP_Y
 
-	local function pinnedCount()
-		local n = 0
-		for _, p in pairs(pills) do if p then n = n + 1 end end
-		return n
-	end
+	local hopHolder = Instance.new("Frame")
+	hopHolder.Name = "HopHolder"
+	hopHolder.AnchorPoint = Vector2.new(1, 0)
+	hopHolder.Position = UDim2.new(1, -8, 0, HOP_Y)
+	hopHolder.Size = UDim2.fromOffset(CFG.HOP_BTN_FULL_W, CFG.HOP_BTN_H)
+	hopHolder.BackgroundTransparency = 1
+	hopHolder.ClipsDescendants = false
+	hopHolder.ZIndex = 25
+	hopHolder.Parent = rightPane
 
-	local function refreshQuickBarVis()
-		if not UI.quickBar then return end
-		local count = pinnedCount()
-		UI.quickBar.Visible = ST.uiReady and (count > 0)
-		if count > 0 then
-			UI.quickBar.Size = UDim2.fromOffset(174, count * 50 - 8)
+	local hopBtn = Instance.new("TextButton")
+	hopBtn.Name = "HopBtn"
+	hopBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+	hopBtn.Position = UDim2.fromScale(0.5, 0.5)
+	hopBtn.Size = UDim2.fromOffset(CFG.HOP_BTN_FULL_W, CFG.HOP_BTN_H)
+	hopBtn.BackgroundColor3 = CFG.HOP_BTN_COLOR
+	hopBtn.Font = Enum.Font.GothamBold
+	hopBtn.TextSize = 11
+	hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hopBtn.Text = "Hop ngay"
+	hopBtn.AutoButtonColor = false
+	hopBtn.BorderSizePixel = 0
+	hopBtn.ClipsDescendants = true
+	hopBtn.ZIndex = 25
+	hopBtn.Parent = hopHolder
+	Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 12)
+	local hopStroke = H.rainbowStroke(hopBtn, 1.5, 0.2)
+
+	local spinner = Instance.new("Frame")
+	spinner.Name = "Spinner"
+	spinner.AnchorPoint = Vector2.new(0.5, 0.5)
+	spinner.Position = UDim2.fromScale(0.5, 0.5)
+	spinner.Size = UDim2.fromOffset(14, 14)
+	spinner.BackgroundTransparency = 1
+	spinner.ZIndex = 27
+	spinner.Visible = false
+	spinner.Parent = hopBtn
+	local spinStroke = Instance.new("UIStroke")
+	spinStroke.Color = Color3.fromRGB(255, 255, 255)
+	spinStroke.Thickness = 2.2
+	spinStroke.Transparency = 0.3
+	spinStroke.Parent = spinner
+	Instance.new("UICorner", spinner).CornerRadius = UDim.new(1, 0)
+	local spinArc = Instance.new("Frame")
+	spinArc.Size = UDim2.fromScale(1, 1)
+	spinArc.BackgroundTransparency = 1
+	spinArc.ZIndex = 28
+	spinArc.Parent = spinner
+	local arcStroke = Instance.new("UIStroke")
+	arcStroke.Color = Color3.fromRGB(255, 255, 255)
+	arcStroke.Thickness = 2.2
+	arcStroke.Parent = spinArc
+	Instance.new("UICorner", spinArc).CornerRadius = UDim.new(1, 0)
+
+	local check = Instance.new("TextLabel")
+	check.Name = "Check"
+	check.AnchorPoint = Vector2.new(0.5, 0.5)
+	check.Position = UDim2.fromScale(0.5, 0.5)
+	check.Size = UDim2.fromOffset(20, 20)
+	check.BackgroundTransparency = 1
+	check.Font = Enum.Font.GothamBold
+	check.TextSize = 16
+	check.TextColor3 = Color3.fromRGB(12, 30, 22)
+	check.Text = "✓"
+	check.TextTransparency = 1
+	check.ZIndex = 27
+	check.Parent = hopBtn
+
+	local ring = Instance.new("Frame")
+	ring.Name = "Ring"
+	ring.Size = UDim2.fromScale(1, 1)
+	ring.BackgroundTransparency = 1
+	ring.ZIndex = 26
+	ring.Visible = false
+	ring.Parent = hopBtn
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.Color = CFG.HOP_OK_COLOR
+	ringStroke.Thickness = 2
+	ringStroke.Transparency = 1
+	ringStroke.Parent = ring
+	Instance.new("UICorner", ring).CornerRadius = UDim.new(0, 12)
+
+	local hopState = "idle"
+	local hopFullW = CFG.HOP_BTN_FULL_W
+	local hopSpinConn = nil
+	local HOP_FADE_TI = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	local function setSpinning(on)
+		if hopSpinConn then hopSpinConn:Disconnect() hopSpinConn = nil end
+		spinner.Visible = on
+		if on and not CFG.REDUCED_MOTION then
+			local a = 0
+			hopSpinConn = S.RunService.RenderStepped:Connect(function(dt)
+				a = (a + dt * 360 / 0.75) % 360
+				spinArc.Rotation = a
+			end)
 		end
 	end
 
+	local function setLabel(on)
+		hopBtn.Text = on and "Hop ngay" or ""
+	end
+
+	local function measureFull()
+		local ok, tb = pcall(function()
+			return S.TextService:GetTextSize("Hop ngay", hopBtn.TextSize, hopBtn.Font, Vector2.new(1000, 1000))
+		end)
+		if ok and tb then
+			hopFullW = math.max(CFG.HOP_BTN_FULL_W, math.ceil(tb.X + 30))
+		end
+	end
+
+	local function setHopState(s)
+		if hopState == s then return end
+		hopState = s
+		H.safeRender(function()
+			if s == "idle" then
+				setSpinning(false)
+				ring.Visible = false
+				ringStroke.Transparency = 1
+				check.TextTransparency = 1
+				hopBtn.BackgroundColor3 = CFG.HOP_BTN_COLOR
+				setLabel(true)
+				H.tween(hopHolder, TWEEN.SHRINK, {Size = UDim2.fromOffset(hopFullW, CFG.HOP_BTN_H)})
+				H.tween(hopBtn, TWEEN.SHRINK, {Size = UDim2.fromOffset(hopFullW, CFG.HOP_BTN_H)})
+				H.tween(hopBtn, HOP_FADE_TI, {TextTransparency = 0})
+			elseif s == "busy" then
+				H.tween(hopBtn, HOP_FADE_TI, {TextTransparency = 1})
+				H.tween(hopHolder, TWEEN.SHRINK, {Size = UDim2.fromOffset(CFG.HOP_BTN_H, CFG.HOP_BTN_H)})
+				H.tween(hopBtn, TWEEN.SHRINK, {Size = UDim2.fromOffset(CFG.HOP_BTN_H, CFG.HOP_BTN_H)})
+				task.delay(0.16, function()
+					if hopState == "busy" then
+						setLabel(false)
+						setSpinning(true)
+					end
+				end)
+			elseif s == "ok" then
+				setSpinning(false)
+				setLabel(false)
+				H.tween(hopBtn, HOP_FADE_TI, {BackgroundColor3 = CFG.HOP_OK_COLOR})
+				ring.Visible = true
+				ringStroke.Transparency = 0.3
+				H.tween(ringStroke, TWEEN.SMOOTH, {Transparency = 1})
+				check.TextTransparency = 1
+				H.tween(check, HOP_FADE_TI, {TextTransparency = 0})
+				hopStroke.Color = CFG.HOP_OK_COLOR
+			end
+		end)
+	end
+
+	local function finishHopEffect()
+		local ms = (CFG.REDUCED_MOTION and CFG.HOP_OK_MS_REDUCED or CFG.HOP_OK_MS) / 1000
+		task.delay(ms, function()
+			if hopState ~= "ok" then return end
+			H.safeRender(function()
+				H.tween(hopBtn, TWEEN.GROW, {Size = UDim2.fromOffset(hopFullW, CFG.HOP_BTN_H)})
+				H.tween(hopHolder, TWEEN.GROW, {Size = UDim2.fromOffset(hopFullW, CFG.HOP_BTN_H)})
+				setLabel(true)
+				H.tween(hopBtn, HOP_FADE_TI, {TextTransparency = 0, BackgroundColor3 = CFG.HOP_BTN_COLOR})
+				check.TextTransparency = 1
+				ring.Visible = false
+				hopStroke.Color = Color3.fromRGB(255, 255, 255)
+			end)
+			hopState = "idle"
+		end)
+	end
+
+	UI.hopSet = function(s)
+		setHopState(s)
+		if s == "ok" then finishHopEffect() end
+	end
+
+	hopBtn.MouseButton1Down:Connect(function()
+		if hopState ~= "idle" then return end
+		H.safeRender(function()
+			H.tween(hopBtn, TWEEN.PRESS, {Size = UDim2.fromOffset(math.floor(hopFullW * 0.93), math.floor(CFG.HOP_BTN_H * 0.93))})
+		end)
+	end)
+	local function releaseHop()
+		if hopState ~= "idle" then return end
+		H.safeRender(function()
+			H.tween(hopBtn, TWEEN.PRESS, {Size = UDim2.fromOffset(hopFullW, CFG.HOP_BTN_H)})
+		end)
+	end
+	hopBtn.MouseButton1Up:Connect(releaseHop)
+	hopBtn.MouseLeave:Connect(releaseHop)
+
+	hopBtn.Activated:Connect(function()
+		if hopState ~= "idle" or ST.hopping then return end
+		H.hopServer()
+	end)
+
+	task.defer(measureFull)
+end
+
+-- ===== GUI 5: Quick Key và chuyển tab =====
+do
 	UI.quickBar = Instance.new("Frame")
 	UI.quickBar.Name = "SysOreQuickBar"
 	UI.quickBar.BackgroundTransparency = 1
@@ -2515,15 +2862,22 @@ do
 	quickLayout.Padding = UDim.new(0, 8)
 	quickLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	quickLayout.Parent = UI.quickBar
+	H.placeQuickBar()
 
-	local function placeQuickBar()
-		local vp = getViewport()
-		UI.quickBar.Position = UDim2.fromOffset(10, math.floor(vp.Y * 0.32))
-	end
-	placeQuickBar()
+	local FUNCS = {
+		{id = "esp", label = "ESP ore", order = 1, get = function() return ST.espOn end, set = function(v) UI.espToggle.set(v) end},
+		{id = "auto", label = "Auto pickaxe", order = 2, get = function() return ST.autoEquipOn end, set = function(v) UI.autoToggle.set(v) end},
+		{id = "walk", label = "Auto farm ore", order = 3, get = function() return ST.walkOn end, set = function(v) UI.walkToggle.set(v) end},
+		{id = "steal", label = "Auto steal", order = 4, get = function() return ST.stealOn end, set = function(v) UI.stealToggle.set(v) end},
+		{id = "swing", label = "Auto swing", order = 5, get = function() return ST.swingOn end, set = function(v) UI.swingToggle.set(v) end},
+		{id = "b10", label = "Auto biome 10", order = 6, get = function() return ST.b10On end, set = function(v) UI.b10Toggle.set(v) end},
+		{id = "boost", label = "FPS booster", order = 7, get = function() return ST.boostOn end, set = function(v) UI.boostToggle.set(v) end},
+		{id = "hop", label = "Hop Server", order = 8, action = function() H.hopServer() end},
+	}
+	for _, f in ipairs(FUNCS) do FUNC_BY_ID[f.id] = f end
 
-	local function addPill(f)
-		if pills[f.id] then refreshQuickBarVis() return end
+	function H.addPill(f)
+		if pills[f.id] then H.refreshQuickBarVis() return end
 		local wrap = Instance.new("Frame")
 		wrap.Name = "SysOrePill"
 		wrap.Size = UDim2.fromOffset(174, 42)
@@ -2539,7 +2893,7 @@ do
 		ring.ZIndex = 36
 		ring.Parent = wrap
 		Instance.new("UICorner", ring).CornerRadius = UDim.new(0, 21)
-		rainbowFill(ring)
+		H.rainbowFill(ring)
 
 		local btn = Instance.new("TextButton")
 		btn.Position = UDim2.fromOffset(2, 2)
@@ -2557,7 +2911,7 @@ do
 		bg.Color = ColorSequence.new(Color3.fromRGB(26, 26, 34), Color3.fromRGB(8, 8, 12))
 		bg.Parent = btn
 
-		mkLabel(btn, {Text = f.label, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -52, 1, 0), ZIndex = 38})
+		H.mkLabel(btn, {Text = f.label, Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -52, 1, 0), ZIndex = 38})
 
 		local dot = Instance.new("Frame")
 		dot.AnchorPoint = Vector2.new(1, 0.5)
@@ -2568,70 +2922,71 @@ do
 		dot.ZIndex = 38
 		dot.Parent = btn
 		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-		local dotStroke = rainbowStroke(dot, 1.5, 1)
+		local _, dotStroke = H.rainbowStroke(dot, 1.5, 1)
 
 		pills[f.id] = {wrap = wrap, dot = dot, bg = bg, dotStroke = dotStroke}
-		refreshQuickBarVis()
+		H.refreshQuickBarVis()
 
 		btn.Activated:Connect(function()
 			if f.action then f.action() elseif f.set and f.get then f.set(not f.get()) end
 		end)
 	end
 
-	local function removePill(id)
+	function H.removePill(id)
 		local p = pills[id]
 		if p then
 			pcall(function() p.wrap:Destroy() end)
 			pills[id] = nil
 		end
-		refreshQuickBarVis()
+		H.refreshQuickBarVis()
 	end
 
-	local quickScroller = Instance.new("ScrollingFrame")
-	quickScroller.Position = UDim2.fromOffset(14, 62)
-	quickScroller.Size = UDim2.new(1, -28, 1, -68)
-	quickScroller.BackgroundTransparency = 1
-	quickScroller.BorderSizePixel = 0
-	quickScroller.ScrollBarThickness = 3
-	quickScroller.CanvasSize = UDim2.new(0, 0, 0, 260)
-	quickScroller.Visible = false
-	quickScroller.ZIndex = 25
-	quickScroller.Parent = UI.expandedGroup
+	UI.quickScroller = Instance.new("ScrollingFrame")
+	UI.quickScroller.Position = UDim2.fromOffset(8, 54)
+	UI.quickScroller.Size = UDim2.fromOffset(420, 226)
+	UI.quickScroller.BackgroundTransparency = 1
+	UI.quickScroller.BorderSizePixel = 0
+	UI.quickScroller.ScrollBarThickness = 3
+	UI.quickScroller.CanvasSize = UDim2.new(0, 0, 0, 260)
+	UI.quickScroller.Visible = false
+	UI.quickScroller.ZIndex = 24
+	UI.quickScroller.Parent = UI.panel
 
 	local QUICK_HINT = "bật tối đa " .. CFG.QUICK_MAX .. " nút để hiện ra ngoài"
-	local quickMsg = mkLabel(quickScroller, {Text = QUICK_HINT, TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
+	local quickMsg = H.mkLabel(UI.quickScroller, {Text = QUICK_HINT, TextSize = 10, TextColor3 = Color3.fromRGB(130, 130, 140), Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 14), ZIndex = 25})
 
-	local quickToggles = {}
+	UI.quickToggles = {}
 	for i, f in ipairs(FUNCS) do
 		if f.get then
 			local col = (i - 1) % 2
 			local rowIdx = math.floor((i - 1) / 2)
 			local cell = Instance.new("Frame")
-			cell.Position = UDim2.fromOffset(col * 226, 20 + rowIdx * 36)
-			cell.Size = UDim2.fromOffset(218, 30)
+			cell.Position = UDim2.fromOffset(col * 212, 20 + rowIdx * 36)
+			cell.Size = UDim2.fromOffset(208, 30)
 			cell.BackgroundTransparency = 1
 			cell.ZIndex = 25
-			cell.Parent = quickScroller
+			cell.Parent = UI.quickScroller
 
-			quickToggles[f.id] = makeToggle(cell, 0, f.label, false, function(on)
+			UI.quickToggles[f.id] = H.makeToggle(cell, 0, f.label, false, function(on)
 				if on then
-					if pinnedCount() >= CFG.QUICK_MAX then
-						quickToggles[f.id].set(false, true)
+					if H.pinnedCount() >= CFG.QUICK_MAX then
+						UI.quickToggles[f.id].set(false, true)
 						quickMsg.Text = "tối đa " .. CFG.QUICK_MAX .. " nút, tắt bớt trước"
 						task.delay(1.5, function() quickMsg.Text = QUICK_HINT end)
 						return
 					end
-					addPill(f)
+					H.addPill(f)
 				else
-					removePill(f.id)
+					H.removePill(f.id)
 				end
-				saveConfig()
+				H.saveConfig()
 			end, true)
 		end
 	end
 
-	-- ===== chuyển tab có animation =====
+	-- chuyển tab có animation
 	local tabBusy = false
+	local tabIdx = 1
 	local baseState = {}
 
 	local function captureBase(root)
@@ -2673,39 +3028,41 @@ do
 			local d = rec.obj
 			if d and d.Parent then
 				if rec.text ~= nil then
-					tween(d, TWEEN.SMOOTH, {TextTransparency = rec.text + (1 - rec.text) * alpha})
+					H.tween(d, TWEEN.SMOOTH, {TextTransparency = rec.text + (1 - rec.text) * alpha})
 				end
 				if rec.bg ~= nil then
-					tween(d, TWEEN.SMOOTH, {BackgroundTransparency = rec.bg + (1 - rec.bg) * alpha})
+					H.tween(d, TWEEN.SMOOTH, {BackgroundTransparency = rec.bg + (1 - rec.bg) * alpha})
 				end
 				if rec.stroke ~= nil then
-					tween(d, TWEEN.SMOOTH, {Transparency = rec.stroke + (1 - rec.stroke) * alpha})
+					H.tween(d, TWEEN.SMOOTH, {Transparency = rec.stroke + (1 - rec.stroke) * alpha})
 				end
 			end
 		end
 	end
 
-	captureBase(mainBody)
-	captureBase(quickScroller)
+	captureBase(UI.mainBody)
+	captureBase(UI.quickScroller)
 
-	local function tabColor(isOn)
-		return isOn and Color3.fromRGB(60, 60, 80) or Color3.fromRGB(28, 28, 36)
-	end
-
-	local function selectTab(name)
-		if tabBusy then return end
-		local isMain = name == "main"
-		local fromBody = mainBody.Visible and mainBody or quickScroller
-		local toBody = isMain and mainBody or quickScroller
-
-		tween(tabMain, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(isMain)})
-		tween(tabQuick, TWEEN.SMOOTH, {BackgroundColor3 = tabColor(not isMain)})
-
+	local function selectTab(idx)
+		if tabBusy or idx == tabIdx and UI.mainBody.Visible ~= UI.quickScroller.Visible then return end
+		local id = H.NAV[idx].id
+		local fromBody = UI.mainBody.Visible and UI.mainBody or UI.quickScroller
+		local toBody = id == "main" and UI.mainBody or UI.quickScroller
+		tabIdx = idx
+		H.moveHL(idx)
 		if fromBody == toBody then return end
 		tabBusy = true
 
+		H.tween(UI.title, TWEEN.FAST, {TextTransparency = 1})
+		task.delay(0.18, function()
+			if UI.title.Parent then
+				UI.title.Text = H.NAV[idx].label
+				H.tween(UI.title, TWEEN.SMOOTH, {TextTransparency = 0})
+			end
+		end)
+
 		local base = baseState[fromBody].pos
-		tween(fromBody, TWEEN.FAST, {Position = base + UDim2.fromOffset(-40, 0)})
+		H.tween(fromBody, TWEEN.FAST, {Position = base + UDim2.fromOffset(-40, 0)})
 		fadeTree(fromBody, 1)
 
 		task.delay(0.18, function()
@@ -2722,7 +3079,7 @@ do
 			fadeTree(toBody, 1)
 			task.wait()
 			fadeTree(toBody, 0)
-			tween(toBody, TWEEN.SMOOTH, {Position = target})
+			H.tween(toBody, TWEEN.SMOOTH, {Position = target})
 
 			task.delay(0.28, function()
 				restoreBase(toBody)
@@ -2730,60 +3087,23 @@ do
 			end)
 		end)
 	end
-	tabMain.Activated:Connect(function() selectTab("main") end)
-	tabQuick.Activated:Connect(function() selectTab("quick") end)
-	mainBody.Visible = true
-	quickScroller.Visible = false
 
-	-- ===== thông báo =====
-	UI.notif = Instance.new("Frame")
-	UI.notif.Size = UDim2.fromOffset(CFG.NOTIF_WIDTH, 26)
-	UI.notif.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-	UI.notif.BackgroundTransparency = 0.1
-	UI.notif.BorderSizePixel = 0
-	UI.notif.Visible = false
-	UI.notif.ZIndex = 30
-	UI.notif.Parent = UI.gui
-	Instance.new("UICorner", UI.notif).CornerRadius = UDim.new(0, 13)
-	rainbowStroke(UI.notif, 2, 0)
-
-	UI.notifLbl = Instance.new("TextLabel")
-	UI.notifLbl.Size = UDim2.fromScale(1, 1)
-	UI.notifLbl.BackgroundTransparency = 1
-	UI.notifLbl.Font = Enum.Font.GothamBold
-	UI.notifLbl.TextSize = 12
-	UI.notifLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	UI.notifLbl.RichText = true
-	UI.notifLbl.Text = ""
-	UI.notifLbl.ZIndex = 31
-	UI.notifLbl.Parent = UI.notif
-
-	local function placeNotif()
-		local vp = getViewport()
-		local x, y = currentPos()
-		UI.notif.Position = UDim2.fromOffset(
-			math.clamp(x + ST.curSize.X / 2 - CFG.NOTIF_WIDTH / 2, 0, math.max(0, vp.X - CFG.NOTIF_WIDTH)),
-			math.min(y + ST.curSize.Y + 6, vp.Y - 30)
-		)
+	for i, b in ipairs(UI.navBtns) do
+		b.Activated:Connect(function() selectTab(i) end)
 	end
 
-	local noticeToken = 0
-	UI.showNotice = function(richText)
-		UI.notifLbl.Text = richText
-		placeNotif()
-		UI.notif.Visible = true
-		noticeToken = noticeToken + 1
-		local my = noticeToken
-		task.delay(CFG.NOTIF_DURATION, function()
-			if my == noticeToken then UI.notif.Visible = false end
-		end)
-	end
+	table.insert(conns, S.UIS.InputBegan:Connect(function(input, gp)
+		if gp or not UI.expandedGroup.Visible then return end
+		if input.KeyCode == Enum.KeyCode.Left and tabIdx > 1 then selectTab(tabIdx - 1) end
+		if input.KeyCode == Enum.KeyCode.Right and tabIdx < #H.NAV then selectTab(tabIdx + 1) end
+	end))
 
-	UI.notifyStatus = function(msg, col)
-		UI.showNotice(string.format('<font color="%s">%s</font>', toHex(col or Color3.fromRGB(255, 255, 255)), msg))
-	end
+	UI.mainBody.Visible = true
+	UI.quickScroller.Visible = false
+end
 
-	-- ===== mở/đóng và kéo =====
+-- ===== GUI 6: mở/đóng, kéo, cập nhật =====
+do
 	local header = Instance.new("TextButton")
 	header.Name = "HeaderDrag"
 	header.Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
@@ -2797,13 +3117,13 @@ do
 	local function setExpanded(v)
 		ST.expanded = v
 		ST.curSize = v and CFG.EXPANDED_VEC or Vector2.new(CFG.ICON_SIZE, CFG.ICON_SIZE)
-		clampSquare()
-		local x, y = currentPos()
-		tween(UI.island, TWEEN.BOUNCE, {Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y), Position = UDim2.fromOffset(x, y)})
+		H.clampSquare()
+		local x, y = H.currentPos()
+		H.tween(UI.island, TWEEN.BOUNCE, {Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y), Position = UDim2.fromOffset(x, y)})
 		UI.expandedGroup.Visible = v
-		bgLayer.Visible = v
+		UI.bgLayer.Visible = v
+		UI.gem.Visible = not v
 		header.Size = v and UDim2.fromOffset(CFG.EXPANDED_VEC.X, 54) or UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE)
-		placeNotif()
 	end
 
 	local dragging, moved, dragStart, startX, startY, dragWasExpanded = false, false, Vector2.new(0, 0), 0, 0, false
@@ -2824,10 +3144,9 @@ do
 			if not moved and math.sqrt(dx * dx + dy * dy) > CFG.DRAG_THRESHOLD then moved = true end
 			if moved and not dragWasExpanded then
 				ST.squareX, ST.squareY = startX + dx, startY + dy
-				clampSquare()
+				H.clampSquare()
 				UI.island.Position = UDim2.fromOffset(ST.squareX, ST.squareY)
-				placeNotif()
-				placeQuickBar()
+				H.placeQuickBar()
 			end
 		end
 	end))
@@ -2841,81 +3160,32 @@ do
 		end
 	end))
 
-	-- ===== loading: thu về đúng vị trí island rồi biến mất =====
-	local loadFrame = Instance.new("Frame")
-	loadFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	loadFrame.Position = UDim2.fromScale(0.5, 0.5)
-	loadFrame.Size = UDim2.fromOffset(224, 76)
-	loadFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-	loadFrame.BackgroundTransparency = 0.05
-	loadFrame.BorderSizePixel = 0
-	loadFrame.ZIndex = 50
-	loadFrame.ClipsDescendants = true
-	loadFrame.Parent = UI.gui
-	local loadCorner = Instance.new("UICorner", loadFrame)
-	loadCorner.CornerRadius = UDim.new(0, 16)
-	local loadStroke = rainbowStroke(loadFrame, 2, 0)
-
-	local loadTitle = mkLabel(loadFrame, {Text = "💎 " .. SCRIPT_NAME, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 20), ZIndex = 51})
-	local loadSub = mkLabel(loadFrame, {Text = "đang khởi tạo...", TextSize = 11, TextColor3 = Color3.fromRGB(175, 175, 190), TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 30), Size = UDim2.new(1, -20, 0, 14), ZIndex = 51})
-
-	local barBg = Instance.new("Frame")
-	barBg.Position = UDim2.fromOffset(16, 52)
-	barBg.Size = UDim2.new(1, -32, 0, 8)
-	barBg.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-	barBg.BorderSizePixel = 0
-	barBg.ZIndex = 51
-	barBg.Parent = loadFrame
-	Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
-
-	local barFill = Instance.new("Frame")
-	barFill.Size = UDim2.new(0, 0, 1, 0)
-	barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	barFill.BorderSizePixel = 0
-	barFill.ZIndex = 52
-	barFill.Parent = barBg
-	Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
-	rainbowFill(barFill)
-
-	local function collapseLoadingIntoIsland()
-		local ix, iy = currentPos()
-		local target = UDim2.fromOffset(ix + CFG.ICON_SIZE / 2, iy + CFG.ICON_SIZE / 2)
-		local tw1 = tween(loadFrame, TWEEN.COLLAPSE, {
-			Position = target,
-			Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
-			BackgroundTransparency = 0,
-		})
-		tween(loadCorner, TWEEN.COLLAPSE, {CornerRadius = UDim.new(0, 14)})
-		tween(loadTitle, TWEEN.FAST, {TextTransparency = 1})
-		tween(loadSub, TWEEN.FAST, {TextTransparency = 1})
-		tween(barBg, TWEEN.FAST, {BackgroundTransparency = 1})
-		tween(barFill, TWEEN.FAST, {BackgroundTransparency = 1})
-		tween(loadStroke, TWEEN.FAST, {Transparency = 1})
-		if tw1 then
-			tw1.Completed:Connect(function()
-				pcall(function() loadFrame:Destroy() end)
-			end)
-		else
-			task.delay(0.5, function() pcall(function() loadFrame:Destroy() end) end)
+	-- khôi phục trạng thái đã lưu và đồng bộ lại toàn bộ toggle (để hiện đúng khi vào lại game)
+	function H.applySaved()
+		for _, id in ipairs(ST.wantPins) do
+			if UI.quickToggles[id] and H.pinnedCount() < CFG.QUICK_MAX then UI.quickToggles[id].set(true) end
+		end
+		if ST.wantEsp then UI.espToggle.set(true) end
+		if ST.wantWalk then UI.walkToggle.set(true) end
+		if ST.wantSteal then UI.stealToggle.set(true) end
+		if ST.wantBoost then UI.boostToggle.set(true) end
+		for _, api in ipairs({UI.espToggle, UI.autoToggle, UI.walkToggle, UI.stealToggle, UI.afkToggle, UI.reconToggle, UI.swingToggle, UI.b10Toggle, UI.boostToggle}) do
+			if api and api.refresh then api.refresh() end
+		end
+		for _, api in pairs(UI.quickToggles) do
+			if api and api.refresh then api.refresh() end
 		end
 	end
-
-	for _, id in ipairs(wantPins) do
-		if quickToggles[id] and pinnedCount() < CFG.QUICK_MAX then quickToggles[id].set(true) end
-	end
-	if wantEsp then UI.espToggle.set(true) end
-	if wantWalk then UI.walkToggle.set(true) end
-	if wantSteal then UI.stealToggle.set(true) end
-	if wantBoost then UI.boostToggle.set(true) end
+	H.applySaved()
 	ST.restoring = false
-	saveConfig()
+	H.saveConfig()
 
-	local function refreshUI()
+	function H.refreshUI()
 		if not ST.uiReady then return end
-		ST.ping = getPing()
+		ST.ping = H.getPing()
 		UI.statsLbl.Text = string.format("FPS %d · PING %s", math.floor(ST.fps + 0.5), ST.ping and (ST.ping .. "ms") or "--")
 
-		local root = getRoot()
+		local root = H.getRoot()
 		if root then
 			local p = root.Position
 			UI.posLbl.Text = string.format("X %d · Y %d · Z %d", math.floor(p.X + 0.5), math.floor(p.Y + 0.5), math.floor(p.Z + 0.5))
@@ -2937,9 +3207,9 @@ do
 		UI.biomeLbl.Text = ST.biomeCF and ("biome: " .. tostring(ST.biomeName)) or ("biome: chưa thấy '" .. CFG.BIOME_KEYWORD .. "' — không quét")
 
 		for _, r in pairs(rows) do r.refresh() end
-		syncTracked()
-		syncStealLine()
-		refreshQuickBarVis()
+		H.syncTracked()
+		H.syncStealLine()
+		H.refreshQuickBarVis()
 
 		for id, p in pairs(pills) do
 			local fn = FUNC_BY_ID[id]
@@ -2955,7 +3225,7 @@ do
 		local now = os.clock()
 		local hpInterval = ST.boostOn and CFG.HP_REFRESH_BOOST or CFG.HP_REFRESH
 		for _, e in pairs(tracked) do
-			local d = distanceTo(e.part)
+			local d = H.distanceTo(e.part)
 			local inR = (d == nil or d <= ST.maxDist)
 			if e.inRange ~= inR then
 				e.inRange = inR
@@ -2963,19 +3233,19 @@ do
 				if e.bb then e.bb.Enabled = inR end
 			end
 
-			ensureLine(e)
+			H.ensureLine(e)
 
 			if now - (e.hpAt or 0) >= hpInterval then
 				e.hpAt = now
-				local cur, mx = readOreHp(e.target)
-				e.hpText = formatHp(cur, mx)
+				local cur, mx = H.readOreHp(e.target)
+				e.hpText = H.formatHp(cur, mx)
 			end
 
 			e.lbl.Text = e.ore.label .. "  " .. (e.hpText or "HP ?") .. (d and ("  " .. math.floor(d) .. "m") or "")
 
 			if e.target and e.target.Parent then
 				for _, g in ipairs(e.target:GetDescendants()) do
-					if g:IsA("BillboardGui") and g.Enabled and not isOwnName(g) then
+					if g:IsA("BillboardGui") and g.Enabled and not H.isOwnName(g) then
 						g.Enabled = false
 						table.insert(e.hidden, g)
 					end
@@ -2999,52 +3269,414 @@ do
 		acc = acc + dt
 		if acc >= CFG.UI_INTERVAL then
 			acc = 0
-			refreshUI()
+			H.refreshUI()
 		end
 	end))
+end
 
-	UI.gui.Destroying:Connect(function()
-		ST.alive = false
-		ST.uiReady = false
-		ST.walkOn = false
-		ST.b10Phase = nil
-		ST.dropRec.active = false
-		if UI.applyBoost then UI.applyBoost(false) end
-		setStealEnabled(false)
-		destroyStealLine()
-		stopESP()
-		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-		conns, rainbowGrads = {}, {}
+-- ===== Dynamic Island: thông báo tự mất sau 1.5s (theo prompt #459) =====
+do
+	local DI = {expanded = false, title = nil, sub = nil, col = nil, token = 0, lastW = 0, lastH = 0, tw = nil}
+	local C_W, C_H, A_W, A_H, X_W, X_H = 170, 34, 320, 60, 300, 76
+	local SPRING = TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local OFF_COL = Color3.fromRGB(255, 195, 70)
+
+	local TOG = {
+		{"esp", "ESP ore", "espOn"},
+		{"walk", "Auto farm ore", "walkOn"},
+		{"steal", "Auto steal", "stealOn"},
+		{"b10", "Auto biome 10", "b10On"},
+		{"swing", "Auto swing", "swingOn"},
+		{"auto", "Auto pickaxe", "autoEquipOn"},
+		{"afk", "Anti AFK", "afkOn"},
+		{"recon", "Auto reconnect", "reconOn"},
+	}
+	local WORK_IDS = {esp = true, walk = true, steal = true, b10 = true}
+
+	local pill = Instance.new("TextButton")
+	pill.Name = "DynIsland"
+	pill.AnchorPoint = Vector2.new(0.5, 0)
+	pill.Position = UDim2.new(0.5, 0, 0, H.topInset() + 6)
+	pill.Size = UDim2.fromOffset(C_W, C_H)
+	pill.BackgroundColor3 = Color3.new(0, 0, 0)
+	pill.BorderSizePixel = 0
+	pill.Text = ""
+	pill.AutoButtonColor = false
+	pill.ClipsDescendants = true
+	pill.ZIndex = 60
+	pill.Visible = false
+	pill.Parent = UI.gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, C_H / 2)
+	corner.Parent = pill
+
+	local dot = Instance.new("Frame")
+	dot.AnchorPoint = Vector2.new(0, 0.5)
+	dot.Position = UDim2.fromOffset(12, C_H / 2)
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.BorderSizePixel = 0
+	dot.BackgroundColor3 = CFG.ON_COLOR
+	dot.ZIndex = 61
+	dot.Parent = pill
+	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+	local titleLbl = H.mkLabel(pill, {
+		Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1),
+		Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -38, 0, C_H), ZIndex = 61, Text = "",
+	})
+	local subLbl = H.mkLabel(pill, {
+		Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Color3.fromRGB(190, 190, 198),
+		TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(28, C_H + 2), Size = UDim2.new(1, -40, 0, X_H - C_H - 4),
+		ZIndex = 61, Text = "", Visible = false,
+	})
+
+	local timerBar = Instance.new("Frame")
+	timerBar.Name = "Timer"
+	timerBar.AnchorPoint = Vector2.new(0, 1)
+	timerBar.Position = UDim2.new(0, 0, 1, 0)
+	timerBar.Size = UDim2.new(1, 0, 0, 3)
+	timerBar.BackgroundColor3 = CFG.ON_COLOR
+	timerBar.BorderSizePixel = 0
+	timerBar.Visible = false
+	timerBar.ZIndex = 63
+	timerBar.Parent = pill
+
+	local function strip(s)
+		return (string.gsub(tostring(s), "<[^>]+>", ""))
+	end
+
+	local function colorOf(rich)
+		local hex = string.match(tostring(rich), 'color="#(%x%x%x%x%x%x)"')
+		if not hex then return nil end
+		return Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+	end
+
+	local function activity()
+		local details = {}
+		for _, t in ipairs(TOG) do
+			if WORK_IDS[t[1]] and ST[t[3]] then table.insert(details, t[2]) end
+		end
+		if ST.boostOn then table.insert(details, "FPS booster") end
+
+		local title, col
+		if ST.dropRec.active then
+			title, col = "Nhặt lại trứng rơi", Color3.fromRGB(255, 195, 70)
+		elseif ST.returningSteal then
+			title, col = "Chạy về điểm steal", CFG.ON_COLOR
+		elseif ST.b10Phase then
+			title, col = "Auto biome 10 · đang chạy", Color3.fromRGB(160, 210, 255)
+		elseif ST.hopping then
+			title, col = "Đang hop server", Color3.fromRGB(160, 210, 255)
+		elseif ST.walkOn and ST.espOn then
+			title = ST.walkTarget and "Farm quặng · đang đi" or "Farm quặng · chờ quặng"
+			col = CFG.ON_COLOR
+		elseif ST.stealOn then
+			title, col = "Auto steal · đang chờ", CFG.ON_COLOR
+		elseif ST.espOn then
+			title, col = "ESP · " .. ST.knownTotal .. " quặng", CFG.ON_COLOR
+		elseif ST.boostOn then
+			title, col = "FPS booster đang bật", CFG.ON_COLOR
+		elseif #details > 0 then
+			title, col = "Huongcuto đang chạy", CFG.ON_COLOR
+		end
+
+		if not title then return nil end
+		return title, col, table.concat(details, " · ")
+	end
+
+	function DI.render()
+		pill.Position = UDim2.new(0.5, 0, 0, H.topInset() + 6)
+
+		local mode, title, col, sub
+		if DI.title then
+			mode, title, col, sub = "alert", DI.title, DI.col, DI.sub
+		else
+			title, col, sub = activity()
+			mode = DI.expanded and "detail" or "compact"
+		end
+
+		if not title then
+			pill.Visible = false
+			DI.expanded = false
+			DI.lastW, DI.lastH = 0, 0
+			return
+		end
+
+		local alert = mode == "alert"
+		local hasSub = sub ~= nil and sub ~= ""
+		local w = alert and A_W or (mode == "detail" and X_W or C_W)
+		local h = alert and A_H or (mode == "detail" and X_H or C_H)
+
+		titleLbl.Text = title
+		if alert then
+			titleLbl.Position = UDim2.fromOffset(28, hasSub and 9 or 0)
+			titleLbl.Size = UDim2.new(1, -40, 0, hasSub and 18 or A_H)
+		else
+			titleLbl.Position = UDim2.fromOffset(28, 0)
+			titleLbl.Size = UDim2.new(1, -38, 0, C_H)
+		end
+		subLbl.Text = sub or ""
+		subLbl.Visible = hasSub and (alert or mode == "detail")
+		subLbl.Position = alert and UDim2.fromOffset(28, 28) or UDim2.fromOffset(28, C_H + 2)
+		subLbl.Size = alert and UDim2.new(1, -40, 0, 22) or UDim2.new(1, -40, 0, X_H - C_H - 4)
+		dot.BackgroundColor3 = col or CFG.ON_COLOR
+		dot.Position = alert and UDim2.fromOffset(14, hasSub and 18 or A_H / 2) or UDim2.fromOffset(12, C_H / 2)
+		timerBar.Visible = alert
+		corner.CornerRadius = UDim.new(0, h / 2)
+
+		local wasHidden = not pill.Visible
+		pill.Visible = true
+		if w ~= DI.lastW or h ~= DI.lastH then
+			DI.lastW, DI.lastH = w, h
+			if CFG.REDUCED_MOTION or wasHidden then
+				pill.Size = UDim2.fromOffset(w, h)
+			else
+				H.tween(pill, SPRING, {Size = UDim2.fromOffset(w, h)})
+			end
+		end
+	end
+
+	function DI.clear()
+		DI.title, DI.sub = nil, nil
+		DI.token = DI.token + 1
+		if DI.tw then DI.tw:Cancel() DI.tw = nil end
+		DI.render()
+	end
+
+	-- hiện thông báo, tự mất sau CFG.DI_TIME giây kèm thanh đếm ngược
+	function DI.alert(title, col, sub)
+		DI.title = title
+		DI.sub = sub
+		DI.col = col or Color3.new(1, 1, 1)
+		DI.token = DI.token + 1
+		local my = DI.token
+		if DI.tw then DI.tw:Cancel() DI.tw = nil end
+		DI.render()
+		timerBar.BackgroundColor3 = DI.col
+		timerBar.Size = UDim2.new(1, 0, 0, 3)
+		if not CFG.REDUCED_MOTION then
+			DI.tw = H.tween(timerBar, TweenInfo.new(CFG.DI_TIME, Enum.EasingStyle.Linear), {Size = UDim2.new(0, 0, 0, 3)})
+		end
+		task.delay(CFG.DI_TIME, function()
+			if my == DI.token then DI.clear() end
+		end)
+	end
+
+	-- cầu nối: mọi thông báo đều đi qua đảo
+	UI.showNotice = function(rich)
+		local txt = strip(rich)
+		if txt ~= "" then DI.alert(txt, colorOf(rich)) end
+	end
+	UI.notifyStatus = function(msg, col)
+		UI.showNotice(string.format('<font color="%s">%s</font>', H.toHex(col or Color3.fromRGB(255, 255, 255)), msg))
+	end
+
+	pill.Activated:Connect(function()
+		if DI.title then
+			DI.clear()
+			return
+		end
+		DI.expanded = not DI.expanded
+		DI.render()
 	end)
 
-	task.spawn(function()
-		local t0 = os.clock()
-		while ST.alive and (os.clock() - t0) < CFG.LOADING_DURATION do
-			local pct = math.clamp((os.clock() - t0) / CFG.LOADING_DURATION, 0, 1)
-			barFill.Size = UDim2.new(pct, 0, 1, 0)
-			loadSub.Text = pct < 0.4 and "đang tải giao diện..." or (pct < 0.78 and "đang quét vùng Cosmic Sanctuary..." or "sẵn sàng!")
-			task.wait(0.03)
-		end
-		if not ST.alive then return end
-		barFill.Size = UDim2.new(1, 0, 1, 0)
-		loadSub.Text = ST.reconnectedRun and "đã vào lại · bật lại script..." or "sẵn sàng!"
-		task.wait(0.15)
+	local prev = {}
+	for _, t in ipairs(TOG) do prev[t[1]] = ST[t[3]] and true or false end
 
+	task.spawn(function()
+		while ST.alive do
+			task.wait(0.2)
+			if ST.uiReady then
+				for _, t in ipairs(TOG) do
+					local v = ST[t[3]] and true or false
+					if v ~= prev[t[1]] then
+						prev[t[1]] = v
+						DI.alert(t[2] .. (v and ": bật" or ": tắt"), v and CFG.ON_COLOR or OFF_COL)
+					end
+				end
+				DI.render()
+			end
+		end
+	end)
+
+	DI.render()
+end
+
+-- ===== Nút khởi động: pill bo tròn, tiến trình, dấu ✓, thu về logo (theo prompt #004) =====
+do
+	local BTN_W, BTN_H = 268, 66
+	local started = false
+
+	local root = Instance.new("Frame")
+	root.Name = "SysOreGate"
+	root.Size = UDim2.fromScale(1, 1)
+	root.BackgroundTransparency = 1
+	root.ZIndex = 70
+	root.Parent = UI.gui
+
+	local fileLbl = H.mkLabel(root, {
+		Text = "💎 Huongcuto · sẵn sàng khởi động",
+		Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.fromRGB(200, 200, 212),
+		TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, -62), Size = UDim2.fromOffset(320, 20), ZIndex = 71,
+	})
+
+	local btn = Instance.new("TextButton")
+	btn.Name = "GateBtn"
+	btn.AnchorPoint = Vector2.new(0.5, 0.5)
+	btn.Position = UDim2.fromScale(0.5, 0.5)
+	btn.Size = UDim2.fromOffset(BTN_W, BTN_H)
+	btn.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.BorderSizePixel = 0
+	btn.ClipsDescendants = true
+	btn.ZIndex = 71
+	btn.Parent = root
+	local btnCorner = Instance.new("UICorner", btn)
+	btnCorner.CornerRadius = UDim.new(1, 0)
+	local btnScale = Instance.new("UIScale")
+	btnScale.Parent = btn
+	local _, btnStroke = H.rainbowStroke(btn, 1.5, 0.3)
+
+	-- thanh tiến trình bo tròn, nằm trong nút
+	local fillClip = Instance.new("Frame")
+	fillClip.Size = UDim2.new(0, 0, 1, 0)
+	fillClip.BackgroundTransparency = 1
+	fillClip.ClipsDescendants = true
+	fillClip.BorderSizePixel = 0
+	fillClip.ZIndex = 72
+	fillClip.Parent = btn
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromOffset(BTN_W, BTN_H)
+	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 72
+	fill.Parent = fillClip
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+	H.rainbowFill(fill)
+
+	local arrowBg = Instance.new("Frame")
+	arrowBg.Position = UDim2.fromOffset(9, 9)
+	arrowBg.Size = UDim2.fromOffset(48, 48)
+	arrowBg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	arrowBg.BackgroundTransparency = 0.88
+	arrowBg.BorderSizePixel = 0
+	arrowBg.ZIndex = 73
+	arrowBg.Parent = btn
+	Instance.new("UICorner", arrowBg).CornerRadius = UDim.new(1, 0)
+	local arrow = H.mkLabel(arrowBg, {Text = "⬇", Font = Enum.Font.GothamBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 74})
+
+	local idleLbl = H.mkLabel(btn, {Text = "Bật Huongcuto", Font = Enum.Font.GothamBold, TextSize = 17, Position = UDim2.fromOffset(68, 0), Size = UDim2.new(1, -80, 1, 0), ZIndex = 74})
+	local runLbl = H.mkLabel(btn, {Text = "Đang tải 0%", Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 1, 0), TextTransparency = 1, ZIndex = 74})
+	local okLbl = H.mkLabel(btn, {Text = "✓", Font = Enum.Font.GothamBold, TextSize = 26, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = Color3.fromRGB(12, 30, 22), Size = UDim2.fromScale(1, 1), TextTransparency = 1, ZIndex = 75})
+
+	-- nút nhấn: co nhẹ như :active (scale .97)
+	btn.MouseButton1Down:Connect(function()
+		H.safeRender(function() H.tween(btnScale, TWEEN.GATE_PRESS, {Scale = 0.97}) end)
+	end)
+	local function release()
+		H.safeRender(function() H.tween(btnScale, TWEEN.GATE_RELEASE, {Scale = 1}) end)
+	end
+	btn.MouseButton1Up:Connect(release)
+	btn.MouseLeave:Connect(release)
+
+	-- sau khi thu về logo: bật island và bỏ màn khởi động
+	local function finishBoot()
+		if root.Parent then root:Destroy() end
 		ST.uiReady = true
 		UI.island.Visible = true
-		collapseLoadingIntoIsland()
-
 		if ST.stealOn then
-			snapshotExistingTools()
-			refreshAllPrompts()
+			H.snapshotExistingTools()
+			H.refreshAllPrompts()
 		end
-		if ST.espOn then
-			startESP()
-		end
+		if ST.espOn then H.startESP() end
+		H.applySaved()
 		if ST.reconnectedRun and UI.notifyStatus then
 			UI.notifyStatus("auto reconnect: đã bật lại script", Color3.fromRGB(70, 210, 130))
 		end
-		refreshQuickBarVis()
-		refreshUI()
-	end)
+		H.refreshQuickBarVis()
+		H.refreshUI()
+	end
+
+	-- bước 3: dấu ✓ trong vòng tròn mint, rồi thu về logo đúng vị trí island
+	local function gateFold()
+		H.safeRender(function()
+			H.tween(runLbl, TWEEN.FAST, {TextTransparency = 1})
+			H.tween(fillClip, TWEEN.FAST, {BackgroundTransparency = 1})
+			H.tween(btn, TWEEN.GATE_MORPH, {Size = UDim2.fromOffset(BTN_H, BTN_H), BackgroundColor3 = CFG.ON_COLOR})
+			H.tween(okLbl, TWEEN.FADE, {TextTransparency = 0})
+			H.tween(btnStroke, TWEEN.FAST, {Transparency = 1})
+		end)
+		task.delay(CFG.REDUCED_MOTION and 0.05 or 0.7, function()
+			if not root.Parent then return end
+			H.safeRender(function()
+				local ix, iy = H.currentPos()
+				local half = CFG.ICON_SIZE / 2
+				local tw = H.tween(btn, TWEEN.COLLAPSE, {
+					Size = UDim2.fromOffset(CFG.ICON_SIZE, CFG.ICON_SIZE),
+					Position = UDim2.fromOffset(ix + half, iy + half),
+				})
+				H.tween(btnCorner, TWEEN.COLLAPSE, {CornerRadius = UDim.new(0, 14)})
+				H.tween(fileLbl, TWEEN.FAST, {TextTransparency = 1})
+				H.tween(okLbl, TWEEN.FAST, {TextTransparency = 1})
+				if tw then
+					tw.Completed:Connect(finishBoot)
+				else
+					task.delay(0.5, finishBoot)
+				end
+			end)
+		end)
+	end
+
+	-- bước 2: thanh tiến trình bo tròn chạy, đếm %
+	local function gateStart()
+		if started then return end
+		started = true
+		local dur = CFG.REDUCED_MOTION and 0.3 or CFG.GATE_TIME
+		H.safeRender(function()
+			-- nút co bo tròn lại thành pill ngắn trước khi chạy
+			H.tween(idleLbl, TWEEN.FAST, {TextTransparency = 1})
+			H.tween(arrowBg, TWEEN.FAST, {BackgroundTransparency = 1})
+			H.tween(arrow, TWEEN.FAST, {TextTransparency = 1})
+			H.tween(runLbl, TWEEN.FAST, {TextTransparency = 0})
+			H.tween(fillClip, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)})
+		end)
+		task.spawn(function()
+			local t0 = os.clock()
+			while root.Parent and os.clock() - t0 < dur do
+				local p = math.clamp((os.clock() - t0) / dur, 0, 1)
+				runLbl.Text = "Đang tải " .. math.floor(p * 100) .. "%"
+				task.wait(0.05)
+			end
+			if root.Parent then
+				runLbl.Text = "Hoàn tất"
+				gateFold()
+			end
+		end)
+	end
+
+	btn.Activated:Connect(gateStart)
+
+	-- auto reconnect không có người bấm, nên tự chạy
+	if ST.reconnectedRun then
+		task.delay(0.4, gateStart)
+	end
 end
+
+-- ===== hủy script =====
+UI.gui.Destroying:Connect(function()
+	ST.alive = false
+	ST.uiReady = false
+	ST.walkOn = false
+	ST.b10Phase = nil
+	ST.dropRec.active = false
+	H.applyBoost(false)
+	H.setStealEnabled(false)
+	H.destroyStealLine()
+	H.stopESP()
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	conns, rainbowGrads = {}, {}
+end)
